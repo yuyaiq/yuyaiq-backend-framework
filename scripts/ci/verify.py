@@ -267,42 +267,47 @@ def run(output, reuse_cache=None, reuse_buildcache=None, cli_native=False, nativ
     with Proxy(proxy) as url:
         env["GOPROXY"] = url
         if cli_native:
-            # Focused public SQLC build only: do not repeat the already proven CLI
-            # and artifact tests. Preserve lock and native platform unchanged.
-            folder=output/"sqlc-native-probe"
+            # Only resolve the exact public SQLC build lock and report failing
+            # public module identities. No private module names or URL/token values.
+            folder=output/"sqlc-download-probe"
             folder.mkdir()
             for ext in (".mod",".sum"):
                 shutil.copyfile(ROOT/"tools/ybfctl/public-tools"/("sqlc"+ext),folder/("go"+ext))
-            cmd=["go","build","-buildvcs=false","-mod=readonly",
-                 "-modfile="+str(folder/"go.mod"),"-o",str(folder/"sqlc.exe"),
-                 "github.com/sqlc-dev/sqlc/cmd/sqlc"]
-            p=subprocess.run(cmd,cwd=folder,env={**env,"GOFLAGS":""},stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=900)
+            lock=(folder/"go.mod").read_text()
+            approved={(m.group(1),m.group(2)) for line in lock.splitlines()
+                      if (m:=re.fullmatch(r"\\s*(?:require\\s+)?([a-zA-Z0-9._/-]+)\\s+(v[0-9][a-zA-Z0-9.+-]*)(?:\\s+// indirect)?\\s*",line))}
+            assert approved and not any("yuyaiq" in path.lower() for path,_ in approved)
+            p=subprocess.run(["go","mod","download","-json","all"],cwd=folder,env={**env,"GOFLAGS":"-mod=readonly"},
+                stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=900)
             raw=p.stdout.decode("utf-8",errors="replace")
-            if p.returncode:
-                known=["not enough space","no space left","disk full","There is not enough space on the disk",
-                       "paging file is too small","cannot allocate memory","out of memory","VirtualAlloc",
-                       "signal: killed","resource temporarily unavailable","Access is denied","permission denied",
-                       "build constraints exclude all Go files","cannot find package","undefined:",
-                       "cannot use","not supported on windows","not supported on this platform",
-                       "unsupported GOOS","requires cgo","CGO_ENABLED","gcc","executable file not found",
-                       "missing go.sum entry","updates to go.mod needed","checksum mismatch","invalid version",
-                       "connection refused","connection reset","i/o timeout","TLS handshake timeout",
-                       "unexpected EOF","502 Bad Gateway","503 Service Unavailable","504 Gateway Timeout",
-                       "403 Forbidden","404 Not Found","500 Internal Server Error","context deadline exceeded",
-                       "file name too long","The filename or extension is too long","cannot find the path specified",
-                       "internal compiler error","fatal error:","runtime: out of memory","exit status 1"]
-                lower=raw.lower()
-                for k in known:
-                    if k.lower() in lower: print("SQLC_DIAGNOSTIC "+k,flush=True)
-                for line in raw.splitlines():
-                    m=re.match(r"^# ((?:github\\.com|golang\\.org|google\\.golang\\.org|modernc\\.org|cel\\.dev|go\\.uber\\.org)/[A-Za-z0-9_./-]+)$",line)
-                    if m and "yuyaiq" not in line.lower(): print("SQLC_PUBLIC_PACKAGE "+m.group(1),flush=True)
-                    m=re.search(r"\\bundefined: ([A-Za-z_][A-Za-z0-9_.]{0,80})",line)
-                    if m: print("SQLC_UNDEFINED "+m.group(1),flush=True)
-                print("SQLC_BUILD_FAILURE exit="+str(p.returncode)+" output_bytes="+str(len(p.stdout)),flush=True)
-                raise RuntimeError("SQLC-native-build FAIL")
-            print("SQLC_NATIVE_BUILD PASS; NOT FULL CI",flush=True)
+            decoder=json.JSONDecoder()
+            pos=0
+            successes=failures=0
+            while pos<len(raw):
+                while pos<len(raw) and raw[pos].isspace(): pos+=1
+                if pos==len(raw): break
+                obj,pos=decoder.raw_decode(raw,pos)
+                path,ver=obj.get("Path",""),obj.get("Version","")
+                if obj.get("Error"):
+                    failures+=1
+                    err=obj["Error"].lower()
+                    category=next((k for k in ("404 not found","403 forbidden","502 bad gateway","503 service unavailable",
+                        "checksum mismatch","missing go.sum entry","unexpected eof","connection reset","i/o timeout",
+                        "tls handshake timeout","not enough space","access is denied") if k in err),"other")
+                    artifact=next((k for k in (".zip",".mod",".info") if k in err),"unknown")
+                    endpoint="guarded_proxy" if "127.0.0.1" in err else "public_proxy" if "proxy.golang.org" in err else "sumdb" if "sum.golang.org" in err else "unknown"
+                    if (path,ver) in approved:
+                        print("SQLC_DOWNLOAD_FAIL "+path+"@"+ver+" "+category+" "+artifact+" "+endpoint,flush=True)
+                    else:
+                        print("SQLC_DOWNLOAD_FAIL unlisted_public_or_unknown "+category,flush=True)
+                else: successes+=1
+            if p.stderr:
+                err=p.stderr.decode("utf-8",errors="replace").lower()
+                for k in ("404 not found","403 forbidden","checksum mismatch","missing go.sum entry","updates to go.mod needed","connection reset","i/o timeout"):
+                    if k in err: print("SQLC_DOWNLOAD_STDERR "+k,flush=True)
+            print("SQLC_DOWNLOAD_RESULT pass="+str(successes)+" fail="+str(failures)+" exit="+str(p.returncode),flush=True)
             validate_source()
+            if p.returncode or failures: raise RuntimeError("SQLC locked public download FAIL")
             return
         binpath = output/("ziptool"+suffix)
         helper = output/"helper"
