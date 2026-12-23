@@ -104,6 +104,46 @@ class Proxy:
         self.server.server_close()
         self.thread.join()
 
+
+def httpsecurity_failure(stdout, module):
+    """Report only source-derived test names/locations and fixed error phrases."""
+    files = {p.name: p.read_text(encoding="utf-8").splitlines()
+             for p in module.glob("*.go")}
+    tests = {m.group(1) for lines in files.values() for line in lines
+             if (m := re.match(r"func (Test[A-Za-z0-9_]+)\(", line))}
+    phrases = (
+        "Access is denied", "Permission denied",
+        "The system cannot find the path specified",
+        "The system cannot find the file specified",
+        "The filename or extension is too long",
+        "The process cannot access the file because it is being used by another process",
+        "The requested address is not valid in its context",
+        "Only one usage of each socket address",
+        "An attempt was made to access a socket in a way forbidden by its access permissions",
+        "context deadline exceeded", "context canceled",
+        "certificate signed by unknown authority", "certificate has expired",
+        "connection refused", "connection reset", "i/o timeout",
+        "undefined:", "cannot use", "build constraints exclude all Go files",
+        "panic: test timed out", "fatal error: all goroutines are asleep",
+    )
+    results = set()
+    def add(value):
+        if len(results) < 40:
+            results.add(value)
+    for line in stdout.decode("utf-8", errors="replace").splitlines():
+        failed = re.match(r"\s*--- FAIL: (Test[A-Za-z0-9_]+)(?:/[^ ]*)? \(", line)
+        if failed and failed.group(1) in tests:
+            add("failed test=" + failed.group(1))
+        location = re.search(r"(?:^|[\\/\s])([A-Za-z0-9_]+\.go):([0-9]{1,6})(?::[0-9]{1,6})?:", line)
+        if location and location.group(1) in files:
+            name, number = location.group(1), int(location.group(2))
+            if 1 <= number <= len(files[name]):
+                add(f"source={name}:{number}")
+        for phrase in phrases:
+            if phrase.casefold() in line.casefold():
+                add("error=" + phrase)
+    return sorted(results) or ["detail unavailable (raw output withheld)"]
+
 def checked(label, args, cwd, env, logs, stdin=None):
     try:
         proc = subprocess.run([str(a) for a in args], cwd=cwd, env=env, input=stdin,
@@ -113,6 +153,9 @@ def checked(label, args, cwd, env, logs, stdin=None):
     (logs / (label + ".log")).write_bytes(proc.stdout)
     # No private module coordinates, source, env, or raw error logs in Actions output.
     if proc.returncode:
+        if label == "test-03" and cwd == ROOT / "adapters/httpsecurity":
+            for detail in httpsecurity_failure(proc.stdout, cwd):
+                print("httpsecurity diagnostic:", detail, flush=True)
         raise RuntimeError(f"{label}: FAIL exit={proc.returncode}")
     print(label + ": PASS", flush=True)
     return proc.stdout
