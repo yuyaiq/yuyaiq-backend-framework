@@ -174,81 +174,7 @@ def checked(label, args, cwd, env, logs, stdin=None):
     print(label + ": PASS", flush=True)
     return proc.stdout
 
-
-# Temporary, focused diagnostic: preserve original assertions and restore bytes.
-FOCAL_CORE = "TestOriginRedirectAndForwardedIdentityAreFenced"
-CORE_MARKER = re.compile(
-    r"YBF_FOCAL_CORE local=([0-9]{1,3}) outside=([0-9]{1,3}) events=([0-9]{1,3}) "
-    r"redirect=(true|false) response=(true|false) secret=(true|false) duration_ns=(-?[0-9]{1,19})$")
-CORE_ANCHOR = b'\tif localHits.Load() != 2 || outsideHits.Load() != 0 || len(events) != 2 ||\n'
-CORE_INSTRUMENT = b'''	diagnosticDuration := int64(-1)
-	if len(events) > 1 {
-		diagnosticDuration = events[1].Duration.Nanoseconds()
-	}
-	t.Logf("YBF_FOCAL_CORE local=%d outside=%d events=%d redirect=%t response=%t secret=%t duration_ns=%d",
-		localHits.Load(), outsideHits.Load(), len(events),
-		len(events) > 0 && events[0].Outcome == "redirect_blocked",
-		len(events) > 1 && events[1].Outcome == "response",
-		strings.Contains(fmt.Sprint(events), secret), diagnosticDuration)
-'''
-
-def core_instrument(data):
-    assert data.count(CORE_ANCHOR) == 1
-    return data.replace(CORE_ANCHOR, CORE_INSTRUMENT + CORE_ANCHOR)
-
-def focal_summary(raw, core):
-    # Emit only narrowly scoped, validated numeric/boolean fields and
-    # static test locations/error categories. Never emit arbitrary test output.
-    out = []
-    for line in raw.decode("utf-8", errors="replace").splitlines():
-        if core:
-            m = CORE_MARKER.search(line)
-            if m and len(out) < 10:
-                out.append("core " + m.group(0))
-        else:
-            m = re.search(r"unexpected reuse: ([0-9]{1,4}) calls ([0-9]{1,4}) connections$", line)
-            if m and len(out) < 10:
-                out.append("httpsecurity reuse calls=" + m.group(1) + " connections=" + m.group(2))
-    return out
-
-def focused_windows(output, env, logs):
-    core_file = ROOT/"core/svchttp/client_test.go"
-    original = core_file.read_bytes()
-    failures = 0
-    core_file.write_bytes(core_instrument(original))
-    try:
-        # Ten independent process invocations per module; same Go toolchain,
-        # guarded local proxy and -short/-count=1/-mod=readonly as hosted CI.
-        for label, module, extra, rounds in (
-            ("core", ROOT/"core", ["-run", "^"+FOCAL_CORE+"$", "./svchttp"], 10),
-            ("httpsecurity", ROOT/"adapters/httpsecurity", ["./..."], 10),
-        ):
-            if label == "httpsecurity":
-                core_file.write_bytes(original)
-            for i in range(1, rounds + 1):
-                proc = subprocess.run(["go","test","-v","-short","-count=1","-mod=readonly",*extra],
-                    cwd=module,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=300)
-                (logs/f"focal-{label}-{i:02}.log").write_bytes(proc.stdout)
-                diagnostics = focal_summary(proc.stdout, label == "core")
-                for detail in diagnostics:
-                    print(f"{label} attempt={i:02} {detail}", flush=True)
-                if proc.returncode:
-                    for detail in module_test_failure(proc.stdout, module):
-                        print(f"{label} attempt={i:02} diagnostic: {detail}", flush=True)
-                    failures += 1
-                print(f"{label} attempt={i:02} exit={proc.returncode}", flush=True)
-                if label == "core" and len(diagnostics) != 1:
-                    print(f"{label} attempt={i:02} diagnostic marker missing/ambiguous", flush=True)
-                    failures += 1
-    finally:
-        core_file.write_bytes(original)
-        validate_source()
-    # Diagnostic run is not final full CI: never treat observed failures as pass.
-    if failures:
-        raise RuntimeError(f"focused Windows reproduction: FAIL observations={failures}")
-    print("focused Windows reproduction PASS (not full CI)", flush=True)
-
-def run(output, reuse_cache=None, reuse_buildcache=None, focused=False):
+def run(output, reuse_cache=None, reuse_buildcache=None):
     logs = output / "logs"
     logs.mkdir()
     proxy = output / "proxy"
@@ -294,10 +220,6 @@ def run(output, reuse_cache=None, reuse_buildcache=None, focused=False):
             out = checked(f"module-artifact-{index+1:02}", [binpath,r["path"],VERSION,src,proxy,r["info_time"]], ROOT, env, logs)
             actual = json.loads(out)
             assert all(actual[k] == r[k] for k in ("go_sum","go_mod_sum","zip_sha256","mod_sha256","info_sha256"))
-        if focused:
-            assert os.name == "nt", "Windows reproduction requires native Windows"
-            focused_windows(output, env, logs)
-            return
         # Fresh reconstruction and validated raw bytes, no public private-module lookup.
         consumer = output/"consumer"
         consumer.mkdir()
@@ -384,14 +306,13 @@ def main():
     p.add_argument("--local-output",type=Path)
     p.add_argument("--reuse-local-module-cache",type=Path)
     p.add_argument("--reuse-local-build-cache",type=Path)
-    p.add_argument("--focused-windows",action="store_true")
     a=p.parse_args()
     if a.local_output:
         a.local_output.mkdir(parents=True,exist_ok=False)
-        run(a.local_output.resolve(),a.reuse_local_module_cache,a.reuse_local_build_cache,a.focused_windows)
+        run(a.local_output.resolve(),a.reuse_local_module_cache,a.reuse_local_build_cache)
     else:
         assert not (a.reuse_local_module_cache or a.reuse_local_build_cache)
         with tempfile.TemporaryDirectory(prefix="ybf-ci-") as temp:
-            run(Path(temp),focused=a.focused_windows)
+            run(Path(temp))
 if __name__=="__main__":
     main()

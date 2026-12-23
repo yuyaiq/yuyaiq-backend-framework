@@ -1,4 +1,4 @@
-name: YBF private CI - temporary Windows diagnosis
+name: YBF private CI
 on:
   pull_request:
     branches: [main]
@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025]
+        os: [ubuntu-24.04, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -40,5 +40,5 @@ jobs:
           GOTELEMETRY: 'off'
         run: python -B scripts/ci/test_controls.py
 
-      - name: Execute focused Windows diagnostics (not full CI)
-        run: python -B scripts/ci/verify.py --focused-windows
+      - name: Execute private CI
+        run: python -B scripts/ci/verify.py
