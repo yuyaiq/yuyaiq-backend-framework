@@ -173,10 +173,6 @@ def module_test_failure(stdout, module):
              if (m := re.match(r"func (Test[A-Za-z0-9_]+)\(", line))}
     phrases = (
         "Access is denied", "Permission denied", "file name too long",
-        "use a private, non-symlink output root", "secure output root unsupported on this platform or filesystem",
-        "unsafe output directory", "output root replaced", "destination was replaced", "valid private native directory rejected",
-        "private Linux root rejected", "read-only ACL rejected", "drive spelling alias rejected", "exclusive output creation failed",
-        "The parameter is incorrect", "destination is not empty", "destination already exists", "junction fixture failed",
         "The directory name is invalid", "not supported on this platform",
         "The parameter is incorrect", "invalid argument", "no space left on device",
         "not enough space on the disk", "resource temporarily unavailable",
@@ -233,7 +229,7 @@ def checked(label, args, cwd, env, logs, stdin=None):
     print(label + ": PASS", flush=True)
     return proc.stdout
 
-def run(output, reuse_cache=None, reuse_buildcache=None, cli_native=False, native_fixtures=False):
+def run(output, reuse_cache=None, reuse_buildcache=None, native_fixtures=False):
     logs = output / "logs"
     logs.mkdir()
     proxy = output / "proxy"
@@ -289,43 +285,6 @@ def run(output, reuse_cache=None, reuse_buildcache=None, cli_native=False, nativ
             out = checked(f"consumer-download-{i+1:02}", ["go","mod","download","-json",r["path"]+"@"+VERSION], consumer, env, logs)
             got = json.loads(out)
             assert got["Sum"] == r["go_sum"] and got["GoModSum"] == r["go_mod_sum"]
-        if cli_native:
-            assert os.name == "nt", "Windows CLI native diagnostic only"
-            cli_source = ROOT/"tools/ybfctl"
-            checked("test-18", ["go","test","-v","-short","-count=1","-mod=readonly","./..."], cli_source, env, logs)
-            env["GOBIN"] = str(output/"bin")
-            (output/"bin").mkdir()
-            cli = output/"bin"/("ybfctl"+suffix)
-            checked("cli-install",["go","install",bom["cli"]["path"]+"@"+VERSION],consumer,env,logs)
-            warm_native_backend_tools(output,consumer,env,logs)
-            for name,mode,fixture in [("base","backend","backend-fixtures/supplier.json"),
-                 ("otel","backend","backend-fixtures/supplier-otel.json"),("worker","worker","worker-fixtures/inventory.json")]:
-                destination=generation_fixture(output,name,native_fixtures)
-                try:
-                    checked("generate-"+name,[cli,mode,"generate-public",destination,proxy],consumer,env,logs,
-                        (ROOT/"tools/ybfctl"/fixture).read_bytes())
-                except RuntimeError:
-                    raw=(logs/("generate-"+name+".log")).read_bytes().decode("utf-8",errors="replace")
-                    for phrase in ("use a private, non-symlink output root","secure output root unsupported on this platform or filesystem",
-                                   "unsafe output directory","output root replaced","destination was replaced","exclusive output creation failed",
-                                   "publish interrupted","invalid output root","destination already exists",
-                                   "generation [run github.com/ogen-go/ogen/cmd/ogen@v1.26.0]",
-                                   "generation [run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1]",
-                                   "generation [mod tidy]","generation [mod verify]","generation [test -buildvcs=false]",
-                                   "pinned tool step failed","context deadline exceeded","signal: killed","exit status 1",
-                                   "private module missing or invalid","resolved module graph differs","resolved module checksums differ"):
-                        if phrase in raw:
-                            print("generate-"+name+" diagnostic: "+phrase,flush=True)
-                    raise
-                items=list(destination.iterdir())
-                assert len(items)==1 and items[0].is_dir()
-                app=items[0]
-                target="./cmd/worker" if name=="worker" else "./cmd/server"
-                checked("external-test-"+name,["go","test","-short","-count=1","-mod=readonly","./..."],app,env,logs)
-                checked("external-build-"+name,["go","build","-mod=readonly","-o",output/"bin"/(name+suffix),target],app,env,logs)
-            validate_source()
-            print("WINDOWS CLI NATIVE DIAGNOSTIC PASS; NOT FULL CI",flush=True)
-            return
         # Fetch entire public advisory snapshot, never send private module identities.
         dbzip = output/"vulndb.zip"
         with urllib.request.urlopen("https://vuln.go.dev/vulndb.zip", timeout=90) as response:
@@ -459,20 +418,19 @@ def main():
     if not __debug__:
         raise RuntimeError("CI assertions must remain enabled")
     p=argparse.ArgumentParser()
-    p.add_argument("--cli-native",action="store_true")
     p.add_argument("--local-output",type=Path)
     p.add_argument("--reuse-local-module-cache",type=Path)
     p.add_argument("--reuse-local-build-cache",type=Path)
     a=p.parse_args()
     if a.local_output:
         a.local_output.mkdir(parents=True,exist_ok=False)
-        run(a.local_output.resolve(),a.reuse_local_module_cache,a.reuse_local_build_cache,a.cli_native)
+        run(a.local_output.resolve(),a.reuse_local_module_cache,a.reuse_local_build_cache)
     else:
         assert not (a.reuse_local_module_cache or a.reuse_local_build_cache)
         if os.name == "nt":
             root=native_ci_workspace()
             try:
-                run(root,cli_native=a.cli_native,native_fixtures=True)
+                run(root,native_fixtures=True)
             finally:
                 failed=sys.exc_info()[0] is not None
                 try:
@@ -482,6 +440,6 @@ def main():
                     if not failed: raise
         else:
             with tempfile.TemporaryDirectory(prefix="ybf-ci-") as temp:
-                run(Path(temp),cli_native=a.cli_native)
+                run(Path(temp))
 if __name__=="__main__":
     main()
