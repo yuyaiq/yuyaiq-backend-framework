@@ -266,6 +266,44 @@ def run(output, reuse_cache=None, reuse_buildcache=None, cli_native=False, nativ
     suffix = ".exe" if os.name == "nt" else ""
     with Proxy(proxy) as url:
         env["GOPROXY"] = url
+        if cli_native:
+            # Focused public SQLC build only: do not repeat the already proven CLI
+            # and artifact tests. Preserve lock and native platform unchanged.
+            folder=output/"sqlc-native-probe"
+            folder.mkdir()
+            for ext in (".mod",".sum"):
+                shutil.copyfile(ROOT/"tools/ybfctl/public-tools"/("sqlc"+ext),folder/("go"+ext))
+            cmd=["go","build","-buildvcs=false","-mod=readonly",
+                 "-modfile="+str(folder/"go.mod"),"-o",str(folder/"sqlc.exe"),
+                 "github.com/sqlc-dev/sqlc/cmd/sqlc"]
+            p=subprocess.run(cmd,cwd=folder,env={**env,"GOFLAGS":""},stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=900)
+            raw=p.stdout.decode("utf-8",errors="replace")
+            if p.returncode:
+                known=["not enough space","no space left","disk full","There is not enough space on the disk",
+                       "paging file is too small","cannot allocate memory","out of memory","VirtualAlloc",
+                       "signal: killed","resource temporarily unavailable","Access is denied","permission denied",
+                       "build constraints exclude all Go files","cannot find package","undefined:",
+                       "cannot use","not supported on windows","not supported on this platform",
+                       "unsupported GOOS","requires cgo","CGO_ENABLED","gcc","executable file not found",
+                       "missing go.sum entry","updates to go.mod needed","checksum mismatch","invalid version",
+                       "connection refused","connection reset","i/o timeout","TLS handshake timeout",
+                       "unexpected EOF","502 Bad Gateway","503 Service Unavailable","504 Gateway Timeout",
+                       "403 Forbidden","404 Not Found","500 Internal Server Error","context deadline exceeded",
+                       "file name too long","The filename or extension is too long","cannot find the path specified",
+                       "internal compiler error","fatal error:","runtime: out of memory","exit status 1"]
+                lower=raw.lower()
+                for k in known:
+                    if k.lower() in lower: print("SQLC_DIAGNOSTIC "+k,flush=True)
+                for line in raw.splitlines():
+                    m=re.match(r"^# ((?:github\\.com|golang\\.org|google\\.golang\\.org|modernc\\.org|cel\\.dev|go\\.uber\\.org)/[A-Za-z0-9_./-]+)$",line)
+                    if m and "yuyaiq" not in line.lower(): print("SQLC_PUBLIC_PACKAGE "+m.group(1),flush=True)
+                    m=re.search(r"\\bundefined: ([A-Za-z_][A-Za-z0-9_.]{0,80})",line)
+                    if m: print("SQLC_UNDEFINED "+m.group(1),flush=True)
+                print("SQLC_BUILD_FAILURE exit="+str(p.returncode)+" output_bytes="+str(len(p.stdout)),flush=True)
+                raise RuntimeError("SQLC-native-build FAIL")
+            print("SQLC_NATIVE_BUILD PASS; NOT FULL CI",flush=True)
+            validate_source()
+            return
         binpath = output/("ziptool"+suffix)
         helper = output/"helper"
         helper.mkdir()
@@ -287,43 +325,6 @@ def run(output, reuse_cache=None, reuse_buildcache=None, cli_native=False, nativ
             out = checked(f"consumer-download-{i+1:02}", ["go","mod","download","-json",r["path"]+"@"+VERSION], consumer, env, logs)
             got = json.loads(out)
             assert got["Sum"] == r["go_sum"] and got["GoModSum"] == r["go_mod_sum"]
-        if cli_native:
-            assert os.name == "nt", "Windows CLI native diagnostic only"
-            cli_source = ROOT/"tools/ybfctl"
-            checked("test-18", ["go","test","-v","-short","-count=1","-mod=readonly","./..."], cli_source, env, logs)
-            env["GOBIN"] = str(output/"bin")
-            (output/"bin").mkdir()
-            cli = output/"bin"/("ybfctl"+suffix)
-            checked("cli-install",["go","install",bom["cli"]["path"]+"@"+VERSION],consumer,env,logs)
-            warm_native_backend_tools(output,consumer,env,logs)
-            for name,mode,fixture in [("base","backend","backend-fixtures/supplier.json"),
-                 ("otel","backend","backend-fixtures/supplier-otel.json"),("worker","worker","worker-fixtures/inventory.json")]:
-                destination=generation_fixture(output,name,native_fixtures)
-                try:
-                    checked("generate-"+name,[cli,mode,"generate-public",destination,proxy],consumer,env,logs,
-                        (ROOT/"tools/ybfctl"/fixture).read_bytes())
-                except RuntimeError:
-                    raw=(logs/("generate-"+name+".log")).read_bytes().decode("utf-8",errors="replace")
-                    for phrase in ("use a private, non-symlink output root","secure output root unsupported on this platform or filesystem",
-                                   "unsafe output directory","output root replaced","destination was replaced","exclusive output creation failed",
-                                   "publish interrupted","invalid output root","destination already exists",
-                                   "generation [run github.com/ogen-go/ogen/cmd/ogen@v1.26.0]",
-                                   "generation [run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1]",
-                                   "generation [mod tidy]","generation [mod verify]","generation [test -buildvcs=false]",
-                                   "pinned tool step failed","context deadline exceeded","signal: killed","exit status 1",
-                                   "private module missing or invalid","resolved module graph differs","resolved module checksums differ"):
-                        if phrase in raw:
-                            print("generate-"+name+" diagnostic: "+phrase,flush=True)
-                    raise
-                items=list(destination.iterdir())
-                assert len(items)==1 and items[0].is_dir()
-                app=items[0]
-                target="./cmd/worker" if name=="worker" else "./cmd/server"
-                checked("external-test-"+name,["go","test","-short","-count=1","-mod=readonly","./..."],app,env,logs)
-                checked("external-build-"+name,["go","build","-mod=readonly","-o",output/"bin"/(name+suffix),target],app,env,logs)
-            validate_source()
-            print("WINDOWS CLI NATIVE DIAGNOSTIC PASS; NOT FULL CI",flush=True)
-            return
         # Fetch entire public advisory snapshot, never send private module identities.
         dbzip = output/"vulndb.zip"
         with urllib.request.urlopen("https://vuln.go.dev/vulndb.zip", timeout=90) as response:
