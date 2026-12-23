@@ -273,20 +273,29 @@ def run(output, reuse_cache=None, reuse_buildcache=None, diagnostic_os=False):
             assert got["Sum"] == r["go_sum"] and got["GoModSum"] == r["go_mod_sum"]
         if diagnostic_os:
             assert os.name == "nt", "Windows diagnostic only"
-            modules = [r["path"].removeprefix(PREFIX) for r in records] + bom["source_only_modules"]
-            selected = [0] + list(range(6, len(modules)))
-            failures = []
-            for i in selected:
-                label = f"test-{i+1:02}"
-                try:
-                    checked(label, ["go","test","-v","-short","-count=1","-mod=readonly","./..."], ROOT/modules[i], env, logs)
-                except RuntimeError as exc:
-                    failures.append(label)
-                    print(str(exc), flush=True)
-            validate_source()
-            print(f"WINDOWS OS DIAGNOSTIC: {len(selected)-len(failures)}/{len(selected)} PASS; failed labels: {','.join(failures) or 'none'}; NOT FULL CI", flush=True)
-            if failures:
-                raise RuntimeError("Windows OS diagnostic found failures")
+            module = ROOT/"tools/ybfctl"
+            test_path = module/"worker_test.go"
+            original = test_path.read_bytes()
+            source = original.decode("utf-8")
+            before = "\tif _, e = generateWorker(context.Background(), p, root, root); e == nil || !strings.Contains(e.Error(), \"already exists\") {\n"
+            after = "\t_, e = generateWorker(context.Background(), p, root, root)\n\trootInfo, rootErr := os.Lstat(root)\n\trootAbs, absErr := filepath.Abs(root)\n\trootCanonical, canonicalErr := filepath.EvalSymlinks(rootAbs)\n\tmode := uint32(0)\n\tisDir := false\n\tif rootErr == nil { mode = uint32(rootInfo.Mode().Perm()); isDir = rootInfo.IsDir() }\n\tcategory := \"OTHER\"\n\tif e == nil { category = \"NIL\" } else if e.Error() == \"use a private, non-symlink output root\" { category = \"PRIVATE_ROOT\" } else if e.Error() == \"destination already exists\" { category = \"DESTINATION_EXISTS\" } else if e.Error() == \"destination is not empty\" { category = \"DESTINATION_NOT_EMPTY\" }\n\tentries, entriesErr := os.ReadDir(actual)\n\tt.Logf(\"YBF_WORKER_ROOT_DIAG mode=%03o group_other_write=%t is_dir=%t canonical_equal=%t category=%s destination_empty=%t\", mode, mode&0022 != 0, isDir, absErr == nil && canonicalErr == nil && rootAbs == rootCanonical, category, entriesErr == nil && len(entries) == 0)\n\tif e == nil || !strings.Contains(e.Error(), \"already exists\") {\n"
+            assert source.count(before) == 1, "unexpected test source"
+            try:
+                test_path.write_bytes(source.replace(before, after, 1).encode("utf-8"))
+                proc = subprocess.run(["go","test","-v","-short","-count=1","-mod=readonly","-run","^TestWorkerUnsafeTargets$","."], cwd=module, env=env,
+                                      stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=300)
+                (logs/"worker-root-diagnostic.log").write_bytes(proc.stdout)
+                pattern = r"YBF_WORKER_ROOT_DIAG mode=[0-7]{3} group_other_write=(?:true|false) is_dir=(?:true|false) canonical_equal=(?:true|false) category=(?:OTHER|NIL|PRIVATE_ROOT|DESTINATION_EXISTS|DESTINATION_NOT_EMPTY) destination_empty=(?:true|false)"
+                markers = [m.group(0) for m in re.finditer(pattern, proc.stdout.decode("utf-8",errors="replace"))]
+                for marker in markers:
+                    print(marker, flush=True)
+                print("WORKER_ROOT_FOCUSED exit="+str(proc.returncode)+" markers="+str(len(markers))+"; NOT FULL CI",flush=True)
+            finally:
+                test_path.write_bytes(original)
+                validate_source()
+            assert len(markers)==1, "missing exact bounded diagnostic"
+            if proc.returncode:
+                raise RuntimeError("worker root diagnostic reproduced failure")
             return
         # Fetch entire public advisory snapshot, never send private module identities.
         dbzip = output/"vulndb.zip"
