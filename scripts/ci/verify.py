@@ -298,7 +298,8 @@ def run(output, reuse_cache=None, reuse_buildcache=None, cli_native=False):
             for name,mode,fixture in [("base","backend","backend-fixtures/supplier.json"),
                  ("otel","backend","backend-fixtures/supplier-otel.json"),("worker","worker","worker-fixtures/inventory.json")]:
                 destination=output/name
-                destination.mkdir()
+                # Private test fixture; Python 3.13 applies a restricted Windows DACL for 0700.
+                destination.mkdir(mode=0o700)
                 try:
                     checked("generate-"+name,[cli,mode,"generate-public",destination,proxy],consumer,env,logs,
                         (ROOT/"tools/ybfctl"/fixture).read_bytes())
@@ -364,7 +365,7 @@ def run(output, reuse_cache=None, reuse_buildcache=None, cli_native=False):
         checked("cli-install",["go","install",bom["cli"]["path"]+"@"+VERSION],consumer,env,logs)
         checked("cli-audit",[cli,"audit",ROOT],consumer,env,logs)
         bad=output/"disabled"
-        bad.mkdir()
+        bad.mkdir(mode=0o700)
         result=subprocess.run([cli,"backend","generate-release",bad,proxy],env=env,cwd=consumer,
             input=(ROOT/"tools/ybfctl/backend-fixtures/supplier.json").read_bytes(),capture_output=True,timeout=60)
         assert result.returncode!=0 and not any(bad.iterdir())
@@ -372,7 +373,8 @@ def run(output, reuse_cache=None, reuse_buildcache=None, cli_native=False):
         for name,mode,fixture in [("base","backend","backend-fixtures/supplier.json"),
              ("otel","backend","backend-fixtures/supplier-otel.json"),("worker","worker","worker-fixtures/inventory.json")]:
             destination=output/name
-            destination.mkdir()
+            # Private test fixture; Python 3.13 applies a restricted Windows DACL for 0700.
+            destination.mkdir(mode=0o700)
             checked("generate-"+name,[cli,mode,"generate-public",destination,proxy],consumer,env,logs,
                     (ROOT/"tools/ybfctl"/fixture).read_bytes())
             items=list(destination.iterdir())
