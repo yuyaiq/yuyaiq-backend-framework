@@ -455,15 +455,37 @@ func TestRealIdentityResponse(t *testing.T) {
 }
 
 func TestCredentialsAndEvidenceReal(t *testing.T) {
+	var mu sync.Mutex
+	var value string
+	var missing bool
+	source := func(context.Context) (string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if missing {
+			return "", errors.New("fixture credential missing")
+		}
+		return value, nil
+	}
+	write := func(v string) {
+		mu.Lock()
+		defer mu.Unlock()
+		value = v
+		missing = false
+	}
+	remove := func() {
+		mu.Lock()
+		defer mu.Unlock()
+		missing = true
+	}
+	checkCredentialsAndEvidenceReal(t, source, write, remove)
+}
+
+// Exercise the same real HTTP/TLS and evidence predicates with each supported
+// credential source. The platform-specific tests cover actual file custody.
+func checkCredentialsAndEvidenceReal(t *testing.T, source hs.CredentialSource, write func(string), remove func()) {
+	t.Helper()
 	p := newPKI(t)
 	var calls atomic.Int32
-	path := filepath.Join(t.TempDir(), "technical-value")
-	write := func(v string) {
-		t.Helper()
-		if err := os.WriteFile(path, []byte(v), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
 	write("fixture-first")
 	srv := start(t, p, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
@@ -494,7 +516,7 @@ func TestCredentialsAndEvidenceReal(t *testing.T) {
 	c := configuration(srv.URL, p.path, "issuer", hs.JSONDecision)
 	c.RequireTechnicalCredential = true
 	c.Operation.ForwardBearer = true
-	a, b := compose(t, c, hs.FileCredential(path), caps)
+	a, b := compose(t, c, source, caps)
 	if _, err := b.Authenticate(t.Context()); err != security.ErrUnauthenticated || calls.Load() != 0 {
 		t.Fatal("missing evidence reached authority")
 	}
@@ -526,9 +548,7 @@ func TestCredentialsAndEvidenceReal(t *testing.T) {
 	if d, e := b.AuthorizeOperation(one, "read"); d != security.Unavailable || e != security.ErrUnavailable || calls.Load() != 3 {
 		t.Fatal("empty credential was not rejected")
 	}
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
+	remove()
 	if d, e := b.AuthorizeOperation(one, "read"); d != security.Unavailable || e != security.ErrUnavailable || calls.Load() != 3 {
 		t.Fatal("credential failure leaked or prior allow was reused")
 	}

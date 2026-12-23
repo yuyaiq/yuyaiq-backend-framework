@@ -8,11 +8,11 @@ github.com/valkey-io/valkey-go v1.0.80 h1:nyjeE1W9RpUU1KcsApBLlzjisZMVmgTQBGmlsu
 github.com/valkey-io/valkey-go v1.0.80/go.mod h1:9M4jE0WGI4fBPijXwbmnO3T7hu5UCjI9ABx+jMCvekQ=
 github.com/yuyaiq/yuyaiq-backend-framework/adapters/oidcsecurity v0.1.0 h1:HEPtXJC4mjJPZv7lM1JR9thUXzqPcEXpPMchoKOBLGo=
 github.com/yuyaiq/yuyaiq-backend-framework/adapters/oidcsecurity v0.1.0/go.mod h1:noC2B6KXOGOLC29OYIhuxhHLKWXnpEU52tEV+SpFT1Q=
-github.com/yuyaiq/yuyaiq-backend-framework/bff v0.1.1-preview.1 h1:+NjFbA0CNpodzxvX0jecmOEwesvZQiOmVcqNHH/zcxA=
+github.com/yuyaiq/yuyaiq-backend-framework/bff v0.1.1-preview.1 h1:BxZ954DKHiDidBatDHtVjsb8iQW9xgM97Ly0deERg5U=
 github.com/yuyaiq/yuyaiq-backend-framework/bff v0.1.1-preview.1/go.mod h1:pGScFq3uIuYXHPyJsgf2VADRctMG/sLth/a20hzniPE=
-github.com/yuyaiq/yuyaiq-backend-framework/core v0.1.1-preview.1 h1:OZhyrINER6bAwbInyRV7q6Fw/1Dzi4ETndeKuPtiGPM=
+github.com/yuyaiq/yuyaiq-backend-framework/core v0.1.1-preview.1 h1:/x2IeoTcOayTzn6lGRnDH1+wk7O501bk9hOTV8dFy1M=
 github.com/yuyaiq/yuyaiq-backend-framework/core v0.1.1-preview.1/go.mod h1:wlr+zMulpETBf2pCogtrCCB30Vabz1ak3Op14ycH/XQ=
-github.com/yuyaiq/yuyaiq-backend-framework/oauthclient v0.1.1-preview.1 h1:yBAAeefJo7f1M+LtWsCdYmVe1VC/pE0gf1IWixLiF+o=
+github.com/yuyaiq/yuyaiq-backend-framework/oauthclient v0.1.1-preview.1 h1:qEnrNIUDWM3qj7tMLRCHc4XMnvuGoiSaXUrb2lIijHs=
 github.com/yuyaiq/yuyaiq-backend-framework/oauthclient v0.1.1-preview.1/go.mod h1:Eld1aaqauXM4OYz9JIVZujsYN2wxUogQJINsX++Km4A=
 go.yaml.in/yaml/v3 v3.0.6 h1:zcDfvjXEqTQmpjniUBLc91xYJMB2c4QOFxEF/LCEckM=
 go.yaml.in/yaml/v3 v3.0.6/go.mod h1:HVTZu1O7/Vkt2N+BFy8Zza+lnLsABggaTM2ZpNIGuKg=

@@ -62,9 +62,9 @@ github.com/stretchr/testify v1.3.0/go.mod h1:M5WIy9Dh21IEIfnGCwXGc5bZfKNJtfHm1UV
 github.com/stretchr/testify v1.7.0/go.mod h1:6Fq8oRcR53rry900zMqJjRRixrwX3KX962/h/Wwjteg=
 github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWDWE=
 github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrHPPCyornHKgEVbtFUmoNlxoYthg=
-github.com/yuyaiq/yuyaiq-backend-framework/core v0.1.1-preview.1 h1:OZhyrINER6bAwbInyRV7q6Fw/1Dzi4ETndeKuPtiGPM=
+github.com/yuyaiq/yuyaiq-backend-framework/core v0.1.1-preview.1 h1:/x2IeoTcOayTzn6lGRnDH1+wk7O501bk9hOTV8dFy1M=
 github.com/yuyaiq/yuyaiq-backend-framework/core v0.1.1-preview.1/go.mod h1:wlr+zMulpETBf2pCogtrCCB30Vabz1ak3Op14ycH/XQ=
-github.com/yuyaiq/yuyaiq-backend-framework/core/postgres v0.1.1-preview.1 h1:/AbTjTi0m3FbFs3tykfYlMLG5ox8s8ymRSP++S8clIE=
+github.com/yuyaiq/yuyaiq-backend-framework/core/postgres v0.1.1-preview.1 h1:eK6NivMCJz33lCSi6lZuv6t+H3tYKF0ecxes7D0YVu4=
 github.com/yuyaiq/yuyaiq-backend-framework/core/postgres v0.1.1-preview.1/go.mod h1:EMOoQa/jQV6yVOiSaz+vY4LT5Tqo8QDCT1okc+XebDk=
 go.opentelemetry.io/auto/sdk v1.2.1 h1:jXsnJ4Lmnqd11kwkBV2LgLoFMZKizbCi5fNZ/ipaZ64=
 go.opentelemetry.io/auto/sdk v1.2.1/go.mod h1:KRTj+aOaElaLi+wW1kO/DZRXwkF4C5xPbEe3ZiIhN7Y=

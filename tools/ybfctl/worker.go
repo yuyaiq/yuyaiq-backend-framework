@@ -267,41 +267,23 @@ func generateWorker(parent context.Context, p workerPlan, rootName, proxyName st
 	if e := ctx.Err(); e != nil {
 		return m, e
 	}
-	absolute, e := filepath.Abs(rootName)
+	root, e := openSecureOutputRoot(rootName)
 	if e != nil {
-		return m, errors.New("invalid output root")
-	}
-	canonical, e := filepath.EvalSymlinks(absolute)
-	if e != nil || absolute != canonical {
-		return m, errors.New("use a private, non-symlink output root")
-	}
-	rootName = absolute
-	fi, e := os.Lstat(rootName)
-	if e != nil || !fi.IsDir() || fi.Mode().Perm()&0022 != 0 {
-		return m, errors.New("use a private, non-symlink output root")
-	}
-	root, e := os.OpenRoot(rootName)
-	if e != nil {
-		return m, errors.New("invalid output root")
+		return m, e
 	}
 	defer root.Close()
-	stable, e := root.Stat(".")
-	if e != nil || !os.SameFile(stable, fi) {
-		return m, errors.New("output root replaced")
+	if _, e = root.inspect(p.Destination, true); e != nil {
+		return m, e
 	}
-	old, e := backendDestination(root, p.Destination, false)
+	stageLease, e := root.stage()
 	if e != nil {
 		return m, e
 	}
-	if old != nil {
-		old.Close()
-		return m, errors.New("destination already exists")
-	}
-	stage, e := os.MkdirTemp("", "uag-004a-")
-	if e != nil {
+	defer stageLease.cleanup()
+	if e = stageLease.check(); e != nil {
 		return m, e
 	}
-	defer os.RemoveAll(stage)
+	stage := stageLease.path
 	proxy := filepath.Join(stage, "proxy")
 	if e = copyBackendProxy(proxyName, proxy, p.PrivateModules); e != nil {
 		return m, e
@@ -321,9 +303,15 @@ func generateWorker(parent context.Context, p workerPlan, rootName, proxyName st
 		}
 	}
 	for _, args := range [][]string{{"mod", "tidy"}, {"mod", "verify"}, {"test", "-buildvcs=false", "-mod=readonly", "-run", "^$", "./..."}} {
+		if e = stageLease.check(); e != nil {
+			return m, e
+		}
 		if e = run(ctx, source, args...); e != nil {
 			return m, e
 		}
+	}
+	if e = stageLease.check(); e != nil {
+		return m, e
 	}
 	for _, name := range []string{"go.mod", "go.sum"} {
 		b, e := os.ReadFile(filepath.Join(source, name))
@@ -350,23 +338,20 @@ func generateWorker(parent context.Context, p workerPlan, rootName, proxyName st
 	if e = ctx.Err(); e != nil {
 		return m, e
 	}
-	// Reserve the name exclusively. An empty pre-existing directory is not an output.
-	if e = root.Mkdir(p.Destination, 0700); e != nil {
-		return m, errors.New("could not reserve a new output directory")
-	}
-	out, e := backendDestination(root, p.Destination, false)
-	if e != nil || out == nil {
-		return m, errors.New("could not anchor new output directory")
-	}
-	defer out.Close()
-	if e = publishGeneratedFiles(out, files, orderedFiles(files)); e != nil {
-		return m, fmt.Errorf("publish interrupted; incomplete destination preserved: %w", e)
+	if e = stageLease.cleanup(); e != nil {
+		return m, e
 	}
 	if e = ctx.Err(); e != nil {
-		return m, errors.New("publish cancelled before completion; incomplete destination preserved")
+		return m, e
 	}
-	if e = publishGeneratedFiles(out, map[string][]byte{"generation.json": append(b, '\n')}, []string{"generation.json"}); e != nil {
-		return m, fmt.Errorf("manifest publication failed: %w", e)
+	out, e := root.reserve(p.Destination, nil)
+	if e != nil {
+		return m, e
+	}
+	defer out.close()
+	files["generation.json"] = append(b, '\n')
+	if e = publishSecureOutput(ctx, root, out, files); e != nil {
+		return m, fmt.Errorf("publish interrupted; incomplete destination preserved: %w", e)
 	}
 	return m, nil
 }

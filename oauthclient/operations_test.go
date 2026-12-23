@@ -761,6 +761,7 @@ func TestAssessmentRevocation(t *testing.T) {
 		t.Run(fmt.Sprintf("REV-%03d", i), func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
+			revokeReturned := make(chan struct{})
 			spec := fixtureSpec{noRevoke: i == 7, public: i == 4}
 			if i == 11 {
 				spec.timeout = 150 * time.Millisecond
@@ -795,6 +796,9 @@ func TestAssessmentRevocation(t *testing.T) {
 					w.WriteHeader(200)
 					w.(http.Flusher).Flush()
 					cancel()
+					// Keep the incomplete body open until the caller observes
+					// cancellation; returning sooner races a server EOF.
+					<-revokeReturned
 				case 13:
 					lostResponse(w, r)
 				case 14:
@@ -806,6 +810,7 @@ func TestAssessmentRevocation(t *testing.T) {
 				}
 			})
 			e := f.o.Revoke(ctx, RevocationRequest{Token: token, Hint: hint})
+			close(revokeReturned)
 			switch i {
 			case 5:
 				checkFailure(t, e, InvalidGrant, NotDispatched)

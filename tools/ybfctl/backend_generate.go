@@ -223,65 +223,6 @@ func pinnedGenerationTool(proxy string, modules []backendModule, backendTools bo
 	}, nil
 }
 
-// backendDestination accepts only a direct child and does not follow symlinks.
-// A caller must own the output root; an unrelated concurrent writer is not
-// required to cooperate. Publishing never overwrites an existing file.
-func backendDestination(root *os.Root, name string, create bool) (*os.Root, error) {
-	if !backendName.MatchString(name) {
-		return nil, errors.New("invalid application directory name")
-	}
-	directory, e := root.Open(".")
-	if e != nil {
-		return nil, e
-	}
-	entries, e := directory.Readdirnames(4097)
-	directory.Close()
-	if e != nil && e != io.EOF {
-		return nil, e
-	}
-	if len(entries) > 4096 {
-		return nil, errors.New("output root entry limit exceeded")
-	}
-	for _, s := range entries {
-		if s != name && strings.EqualFold(s, name) {
-			return nil, errors.New("case-insensitive output collision")
-		}
-	}
-	if create {
-		if e := root.Mkdir(name, 0700); e != nil && !errors.Is(e, fs.ErrExist) {
-			return nil, e
-		}
-	}
-	fi, e := root.Lstat(name)
-	if errors.Is(e, fs.ErrNotExist) && !create {
-		return nil, nil
-	}
-	if e != nil || !fi.IsDir() {
-		return nil, errors.New("output must be a real empty directory")
-	}
-	out, e := root.OpenRoot(name)
-	if e != nil {
-		return nil, e
-	}
-	x, e := out.Stat(".")
-	if e != nil || !os.SameFile(fi, x) {
-		out.Close()
-		return nil, errors.New("destination changed during generation")
-	}
-	f, e := out.Open(".")
-	if e != nil {
-		out.Close()
-		return nil, e
-	}
-	_, e = f.Readdirnames(1)
-	f.Close()
-	if e != io.EOF {
-		out.Close()
-		return nil, errors.New("destination is not empty")
-	}
-	return out, nil
-}
-
 func generateBackend(p backendPlan, rootName, proxyName string) (backendManifest, error) {
 	return generateBackendWith(p, rootName, proxyName, func(proxy string) (backendTool, error) {
 		return pinnedBackendToolWithModules(proxy, p.PrivateModules)
@@ -290,30 +231,27 @@ func generateBackend(p backendPlan, rootName, proxyName string) (backendManifest
 func generateBackendWith(p backendPlan, rootName, proxyName string, mkTool func(string) (backendTool, error)) (result backendManifest, err error) {
 	// External build tools execute only in a disposable private work directory;
 	// installation into the authorized root uses anchored, exclusive writes.
-	fi, e := os.Lstat(rootName)
-	if e != nil || !fi.IsDir() || fi.Mode().Perm()&0022 != 0 {
-		return result, errors.New("use a private, non-symlink output root")
-	}
-	root, e := os.OpenRoot(rootName)
+	root, e := openSecureOutputRoot(rootName)
 	if e != nil {
-		return result, errors.New("root must be an existing authorized directory")
+		return result, e
 	}
 	defer root.Close()
-	if stable, e := root.Stat("."); e != nil || !os.SameFile(fi, stable) {
-		return result, errors.New("output root replaced")
-	}
-	previous, e := backendDestination(root, p.Destination, false)
+	previous, e := root.inspect(p.Destination, false)
 	if e != nil {
 		return result, e
 	}
 	if previous != nil {
-		defer previous.Close()
+		defer previous.close()
 	}
-	stage, e := os.MkdirTemp("", "uag-001a-")
+	stageLease, e := root.stage()
 	if e != nil {
 		return result, e
 	}
-	defer os.RemoveAll(stage)
+	defer stageLease.cleanup()
+	if e = stageLease.check(); e != nil {
+		return result, e
+	}
+	stage := stageLease.path
 	proxy := filepath.Join(stage, "proxy")
 	if e = copyBackendProxy(proxyName, proxy, p.PrivateModules); e != nil {
 		return result, e
@@ -347,9 +285,15 @@ func generateBackendWith(p backendPlan, rootName, proxyName string, mkTool func(
 		{"mod", "verify"},
 		{"test", "-buildvcs=false", "-mod=readonly", "-run", "^$", "./..."},
 	} {
+		if e = stageLease.check(); e != nil {
+			return result, e
+		}
 		if e = tool(ctx, src, args...); e != nil {
 			return result, fmt.Errorf("generation %v: %w", args[:2], e)
 		}
+	}
+	if e = stageLease.check(); e != nil {
+		return result, e
 	}
 	mod, e := os.ReadFile(filepath.Join(src, "go.mod"))
 	if e != nil || !bytes.Equal(mod, sources["go.mod"]) {
@@ -430,20 +374,19 @@ func generateBackendWith(p backendPlan, rootName, proxyName string, mkTool func(
 		return result, e
 	}
 	contents["generation.json"] = append(encoded, '\n')
-	out, e := backendDestination(root, p.Destination, true)
+	if e = stageLease.cleanup(); e != nil {
+		return result, e
+	}
+	if e = ctx.Err(); e != nil {
+		return result, e
+	}
+	out, e := root.reserve(p.Destination, previous)
 	if e != nil {
 		return result, e
 	}
-	defer out.Close()
-	if previous != nil {
-		a, ae := previous.Stat(".")
-		b, be := out.Stat(".")
-		if ae != nil || be != nil || !os.SameFile(a, b) {
-			return result, errors.New("destination was replaced")
-		}
-	}
-	if e = publishBackend(out, contents); e != nil {
-		return result, fmt.Errorf("publish interrupted; partial destination preserved: %w", e)
+	defer out.close()
+	if e = publishSecureOutput(ctx, root, out, contents); e != nil {
+		return result, fmt.Errorf("publish interrupted; incomplete destination preserved: %w", e)
 	}
 	return result, nil
 }
@@ -464,59 +407,4 @@ func orderedFiles(b map[string][]byte) []string {
 	}
 	slices.Sort(names)
 	return names
-}
-func publishBackend(out *os.Root, contents map[string][]byte) error {
-	names := orderedFiles(contents)
-	// Write the manifest last so interrupted publication is not a complete artifact.
-	names = slices.DeleteFunc(names, func(n string) bool { return n == "generation.json" })
-	names = append(names, "generation.json")
-	return publishGeneratedFiles(out, contents, names)
-}
-
-// publishGeneratedFiles anchors exclusive creation and checks the installed bytes.
-func publishGeneratedFiles(out *os.Root, contents map[string][]byte, names []string) error {
-	for _, p := range names {
-		if !validRef(p) {
-			return errors.New("invalid output path")
-		}
-		parent := filepath.ToSlash(filepath.Dir(p))
-		if parent != "." {
-			parts := strings.Split(parent, "/")
-			for k := range parts {
-				d := strings.Join(parts[:k+1], "/")
-				if err := out.Mkdir(d, 0700); err != nil && !errors.Is(err, fs.ErrExist) {
-					return err
-				}
-				fi, err := out.Lstat(d)
-				if err != nil || !fi.IsDir() {
-					return errors.New("unsafe output directory")
-				}
-			}
-		}
-		f, e := out.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-		if e != nil {
-			return e
-		}
-		_, e = f.Write(contents[p])
-		closeErr := f.Close()
-		if e != nil {
-			return e
-		}
-		if closeErr != nil {
-			return closeErr
-		}
-	}
-	for _, path := range names {
-		f, e := out.Open(path)
-		if e != nil {
-			return e
-		}
-		expected := contents[path]
-		b, e := io.ReadAll(io.LimitReader(f, int64(len(expected))+1))
-		f.Close()
-		if e != nil || backendDigest(b) != backendDigest(expected) {
-			return errors.New("installed output failed byte verification")
-		}
-	}
-	return nil
 }
