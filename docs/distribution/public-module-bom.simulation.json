@@ -192,14 +192,14 @@
   ],
   "cli": {
     "go_mod_sum": "h1:/yces1wWhvr+XztV3/rCnDOYBa73dmSLBVQ/YaOsM2g=",
-    "go_sum": "h1:4QSaH7DCyl4XZdc9kgVSi6fIUq/NCIAtA1jVFLCMlNo=",
+    "go_sum": "h1:T9Fq1eWed1m62/qJqR9cX1W2wPzCbA2ZW3peiSP494Q=",
     "info_sha256": "31d5750691ef4460b942fc3beeaf96c2e1c0d7266a80e090e315c55bf612f3fe",
     "info_time": "2026-12-23T03:31:00Z",
     "mod_sha256": "0b0135d0c0cffdb858c6770b3dc8df0eed72ba417b0272971f460db22a8982a2",
     "path": "github.com/yuyaiq/yuyaiq-backend-framework/tools/ybfctl",
     "version": "v0.1.1-preview.1",
-    "zip_sha256": "3aa4ea06da70f7dd050b9b05eac0031d732e780125e6eb3daff2d3a18ff9ce06",
-    "source_sha": "3aa4ea06da70f7dd050b9b05eac0031d732e780125e6eb3daff2d3a18ff9ce06"
+    "zip_sha256": "c26bf685533be15c56683cbb714e4dbf5697e47054a465c76b5c4547b51a8707",
+    "source_sha": "c26bf685533be15c56683cbb714e4dbf5697e47054a465c76b5c4547b51a8707"
   },
   "source_only_modules": [
     "examples/products-api",

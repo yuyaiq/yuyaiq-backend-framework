@@ -122,12 +122,21 @@ func (d *outputDir) check() error {
 }
 func sameVolume(a, b outputIdentity) bool { return a.volume == b.volume && a.mount == b.mount }
 func readEmpty(d *outputDir) error {
-	// Re-open "." so enumeration never depends on the cursor of a held handle.
-	f, e := openOutputChild(d, ".", false)
+	// Obtain a fresh directory enumerator relative to its held parent.
+	// NT relative name "." is not a portable directory-open operation.
+	// Reopening the actual component also proves the name still refers to
+	// the held identity before inspecting the empty destination.
+	if d.parent == nil {
+		return errUnsafeChild
+	}
+	f, e := openOutputChild(d.parent, d.name, false)
 	if e != nil {
 		return errUnsafeChild
 	}
 	defer f.close()
+	if f.id != d.id {
+		return errDestinationChanged
+	}
 	_, e = f.file.Readdirnames(1)
 	if e != io.EOF {
 		return errors.New("destination is not empty")
