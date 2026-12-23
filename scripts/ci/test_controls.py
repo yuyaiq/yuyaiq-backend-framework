@@ -1,0 +1,75 @@
+"""Network-free negative and identity controls."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+import release_gate
+import verify
+
+class Controls(unittest.TestCase):
+    def test_proxy_private(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            for path in [
+                "/github.com/yuyaiq/missing/@v/v0.0.0.mod",
+                "/github.com/!yuyaiq/missing/@v/list",
+                "/github.com/jdvillanuevavillalobos/other/@latest",
+                "/github.com/legacy-owner/yuyaiq-backend-framework/core/@v/list",
+                "/github.com/yuyaiq/core/@v/../list",
+                "/github.com/yuyaiq/core/@v/list?x=1",
+                "/github.com/%79uyaiq/core/@v/list",
+                "/github.com//yuyaiq/core/@v/list",
+                "/sumdb/sum.golang.org/lookup/github.com/yuyaiq/core@v0.0.0",
+            ]:
+                with self.subTest(path=path):
+                    self.assertEqual(verify.route(path,root),(404,None))
+            path="/github.com/yuyaiq/core/@v/list"
+            f=root/path[1:]
+            f.parent.mkdir(parents=True)
+            f.write_text("local")
+            self.assertEqual(verify.route(path,root),(200,f))
+            self.assertEqual(verify.route("/golang.org/x/mod/@v/v0.32.0.mod",root),
+                (307,"https://proxy.golang.org/golang.org/x/mod/@v/v0.32.0.mod"))
+    def test_release_inputs_and_disabled(self):
+        env=dict(GITHUB_REPOSITORY="yuyaiq/yuyaiq-backend-framework",
+            GITHUB_REPOSITORY_ID="1508241262",GITHUB_EVENT_NAME="workflow_dispatch",
+            GITHUB_REF="refs/heads/main",GITHUB_RUN_ATTEMPT="1",
+            APPROVED_SHA="a"*40,GITHUB_SHA="a"*40,APPROVED_VERSION=release_gate.VERSION)
+        self.assertTrue(release_gate.eligible(env))
+        self.assertEqual(len(release_gate.plan(env)),17)
+        self.assertFalse(any(x.startswith("tools/ybfctl") for x in release_gate.plan(env)))
+        for key in env:
+            bad=env.copy(); bad[key]="invalid"
+            self.assertFalse(release_gate.eligible(bad))
+            with self.assertRaises(ValueError): release_gate.plan(bad)
+        run=subprocess.run([sys.executable,str(verify.SCRIPTS/"release_gate.py")],env=env,capture_output=True)
+        self.assertEqual(run.returncode,1)
+        self.assertIn(b"Release disabled",run.stderr)
+    def test_workflow_guards(self):
+        release=(verify.ROOT/".github/workflows/ybf-release.yml").read_text()
+        self.assertEqual(release.count("if: ${{ false }}"),3)
+        self.assertNotIn("contents: write",release)
+        self.assertNotIn("id-token: write",release)
+        self.assertNotIn("pull_request_target",release)
+        self.assertNotIn("git push",release)
+        self.assertNotIn("git tag",release)
+        ci=(verify.ROOT/".github/workflows/ybf-ci.yml").read_text()
+        self.assertIn("contents: read",ci)
+        self.assertIn("persist-credentials: false",ci)
+        self.assertIn("windows-2025",ci)
+        self.assertIn("ubuntu-24.04",ci)
+        self.assertNotIn("pull_request_target",ci)
+    def test_timeout_is_sanitized(self):
+        with tempfile.TemporaryDirectory() as d, patch("verify.subprocess.run",
+                side_effect=subprocess.TimeoutExpired(["synthetic-private-argument"], 1)):
+            with self.assertRaisesRegex(RuntimeError, "^check: FAIL timeout$"):
+                verify.checked("check",["synthetic-private-argument"],Path(d),{},Path(d))
+    def test_bom_order(self):
+        bom=json.loads((verify.ROOT/"docs/distribution/public-module-bom.simulation.json").read_text())
+        self.assertEqual([m["path"].removeprefix(verify.PREFIX) for m in bom["modules"]],list(release_gate.ORDER))
+        self.assertFalse(bom["official"])
+if __name__=="__main__":
+    unittest.main(verbosity=2)
