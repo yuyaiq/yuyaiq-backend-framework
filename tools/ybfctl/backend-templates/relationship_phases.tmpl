@@ -1,0 +1,317 @@
+{{define "relationalR1Phases"}}
+ // Phases own disjoint tenant scopes; clean in reverse topological order.
+ create:=func(t *testing.T,r labResource,credential string,parents map[string]string,slot int)string{
+  t.Helper()
+  body:=relationBody(r,"100",slot)
+  for _,ref:=range r.refs {
+   id:=parents[ref.target];if id==""{t.Fatal("missing phase parent: "+ref.target)}
+   body[ref.field]=id
+  }
+  response:=send("POST","/"+r.name,credential,encoded(body))
+  requireRelationResponse(t,response,201,"")
+  id:=response.field("id")
+  if _,err:=parseReference(id);err!=nil {t.Fatal("native ID not canonical")}
+  return id
+ }
+ remove:=func(t *testing.T,credential string,ids map[string]string){
+  t.Helper()
+  for _,r:=range slices.Backward(labResources){
+   if id:=ids[r.name];id!=""{
+    path:="/"+r.name+"/"+id
+    requireRelationResponse(t,send("DELETE",path,credential,nil),204,"")
+    requireRelationResponse(t,send("GET",path,credential,nil),404,"not-found")
+   }
+  }
+ }
+ t.Run("isolated-crud",func(t *testing.T){
+  ids,other:=map[string]string{},map[string]string{}
+  for _,r:=range labResources{
+   t.Run(r.name,func(t *testing.T){
+    path:="/"+r.name
+    body:=relationBody(r,"100")
+    for _,ref:=range r.refs{body[ref.field]=ids[ref.target]}
+    for _,ref:=range r.refs{
+     expected:=body[ref.field]
+     body[ref.field]="999";missing:=send("POST",path,"lab-c",encoded(body))
+     body[ref.field]="200";foreign:=send("POST",path,"lab-c",encoded(body))
+     body[ref.field]=expected
+     requireRelationResponse(t,missing,409,"reference-conflict")
+     requireRelationResponse(t,foreign,409,"reference-conflict")
+     if !bytes.Equal(missing.data,foreign.data){t.Fatal("public POST faults differed")}
+    }
+    ids[r.name]=create(t,r,"lab-c",ids,0)
+    other[r.name]=create(t,r,"lab-d",other,0)
+    if r.domain!="no-unique" {
+     requireRelationResponse(t,send("POST",path,"lab-c",encoded(body)),409,"conflict")
+     t.Log("UNIQUE_SAME_TENANT_REJECTED_SAME_VALUES_OTHER_TENANT_ACCEPTED")
+    }
+    item:=path+"/"+ids[r.name]
+    requireRelationResponse(t,send("GET",item,"lab-d",nil),404,"not-found")
+    got:=send("GET",item,"lab-c",nil)
+    requireRelationResponse(t,got,200,"")
+    list:=send("GET",path+"?offset=0&limit=50","lab-c",nil)
+    requireRelationResponse(t,list,200,"")
+    var page struct{Rows []map[string]any}
+    if json.Unmarshal(list.data,&page)!=nil||len(page.Rows)!=1||page.Rows[0]["id"]!=ids[r.name]{t.Fatal("phase list mismatch")}
+    for _,ref:=range r.refs{
+     if got.field(ref.field)!=ids[ref.target]||page.Rows[0][ref.field]!=ids[ref.target]{t.Fatal("created relation not visible")}
+     requireRelationResponse(t,send("PATCH",item,"lab-c",encoded(map[string]any{ref.field:ids[ref.target]})),200,"")
+    }
+   })
+  }
+  remove(t,"lab-c",ids)
+  remove(t,"lab-d",other)
+ })
+ // Choose a source with multiple references when available, without coupling
+ // the campaign to a particular fixture, and prefer an assignable parent pair.
+ var child labResource
+ for _,r:=range labResources{
+  if len(r.refs)>len(child.refs){child=r}
+ }
+ positions:=map[string]int{}
+ for i,r:=range labResources{positions[r.name]=i}
+ ref:=child.refs[0]
+ // The latest topological direct parent is not an ancestor of any
+ // other direct parent. This makes both sides of the create/delete race possible.
+ for _,candidate:=range child.refs{
+  if positions[candidate.target]>positions[ref.target]{ref=candidate}
+ }
+ childPath,parentPath:="/"+child.name,"/"+ref.target
+ parentSpec:=byName[ref.target]
+ ancestorsOf:=func(t *testing.T,source labResource,credential string)map[string]string{
+  needed:=map[string]bool{}
+  var follow func(labResource)
+  follow=func(r labResource){
+   for _,dep:=range r.refs{
+    if !needed[dep.target]{needed[dep.target]=true;follow(byName[dep.target])}
+   }
+  }
+  follow(source)
+  ids:=map[string]string{}
+  for _,r:=range labResources{
+   if needed[r.name]{ids[r.name]=create(t,r,credential,ids,0)}
+  }
+  return ids
+ }
+ bodyFor:=func(ids map[string]string,slot int)map[string]any{
+  out:=relationBody(child,"100",slot)
+  for _,r:=range child.refs{out[r.field]=ids[r.target]}
+  return out
+ }
+ t.Run("granular-authority",func(t *testing.T){
+  ids:=ancestorsOf(t,child,"lab-c")
+  parentID,_:=parseReference(ids[ref.target])
+  deniedID:=int64(999)
+  var second string
+  if len(parentSpec.payloads)>1 {
+   second=create(t,parentSpec,"lab-c",ids,1)
+   deniedID,_=parseReference(second)
+  }else{
+   t.Run("second-existing-target",func(t *testing.T){t.Skip("NOT_APPLICABLE: singleton target permits only one extant ID per tenant; exact-ID allow/deny still verified")})
+  }
+  op:=func(resource,action string,id int64,collection bool)Operation{
+   return Operation{Action:resource+"."+action,Resource:resource,ID:id,Collection:collection}
+  }
+  gets:=func(body map[string]any)[]Operation{
+   ops:=[]Operation{}
+   for _,r:=range child.refs{
+    if raw,ok:=body[r.field].(string);ok{
+     id,e:=parseReference(raw);if e!=nil{t.Fatal("bad test reference")}
+     ops=append(ops,op(r.target,"get",id,false))
+    }
+   }
+   return ops
+  }
+  run:=func(t *testing.T,method,path string,body map[string]any,ops []Operation,failAt,mode,code int,fault string)labResponse{
+   t.Helper()
+   traceMu.Lock()
+   trace,hookTrace=nil,nil
+   exactRule=func(ctx context.Context,current Operation,d Decision)(Decision,error){
+    if len(trace)>1{
+     scope,ok:=tenant.FromContext(ctx)
+     if !ok||scope.TenantID!=3||scope.CallerID!="rel-lab" {return Decision{},errors.New("trusted scope missing")}
+    }
+    if mode==1&&current==ops[failAt]{return Decision{},ErrDenied}
+    if failAt>=0&&current==ops[failAt]&&len(trace)-1==failAt{
+     switch mode{
+     case 2: d.Tenant.TenantID=4
+     case 3: d.Tenant.CallerID="unrelated-caller"
+     case 4: d.AllCollectionResources=false
+     case 5: return Decision{},errors.New("synthetic authority unavailable")
+     }
+    }
+    // Explicit allowlist for the current source operation and exact related
+    // operations. The trace assertion independently checks order and count.
+    if !slices.Contains(ops,current){return Decision{},ErrDenied}
+    return d,nil
+   }
+   traceMu.Unlock()
+   var payload []byte
+   if body!=nil{payload=encoded(body)}
+   res:=send(method,path,"lab-exact",payload)
+   traceMu.Lock()
+   calls,hooks:=slices.Clone(trace),slices.Clone(hookTrace)
+   traceMu.Unlock()
+   requireRelationResponse(t,res,code,fault)
+   if !slices.Equal(calls,ops){t.Fatalf("authority trace got=%+v want=%+v",calls,ops)}
+   var expectedHooks []Operation
+   if failAt<0{expectedHooks=ops[:1]}
+   if !slices.Equal(hooks,expectedHooks){t.Fatalf("BusinessHook trace got=%+v want=%+v",hooks,expectedHooks)}
+   t.Logf("AUTHORITY_TRACE operations=%+v hooks=%+v code=%d",calls,hooks,code)
+   return res
+  }
+  createOp:=op(child.name,"create",0,true)
+  empty:=send("GET",childPath+"?offset=0&limit=50","lab-c",nil)
+  requireRelationResponse(t,empty,200,"")
+  denyBody:=bodyFor(ids,0);denyBody[ref.field]=strconv.FormatInt(deniedID,10)
+  all:=append([]Operation{createOp},gets(denyBody)...)
+  idx:=slices.Index(all,op(ref.target,"get",deniedID,false))
+  if idx<1 {t.Fatal("missing denied operation")}
+  t.Run("post-denied-exact-id",func(t *testing.T){
+   run(t,"POST",childPath,denyBody,all[:idx+1],idx,1,403,"denied")
+   if after:=send("GET",childPath+"?offset=0&limit=50","lab-c",nil);after.code!=200||!bytes.Equal(after.data,empty.data){t.Fatal("denied POST persisted")}
+  })
+  if len(child.refs)>1{
+   t.Run("post-partial-multi-reference",func(t *testing.T){
+    b:=bodyFor(ids,0)
+    last:=child.refs[len(child.refs)-1]
+    if last.target==ref.target&&second!=""{
+     b[last.field]=second
+    }else if len(byName[last.target].payloads)>1{
+     extra:=create(t,byName[last.target],"lab-c",ids,1)
+     b[last.field]=extra
+     defer func(){requireRelationResponse(t,send("DELETE","/"+last.target+"/"+extra,"lab-c",nil),204,"")}()
+    }else{
+     b[last.field]="999"
+    }
+    ops:=append([]Operation{createOp},gets(b)...)
+    run(t,"POST",childPath,b,ops,len(ops)-1,1,403,"denied")
+    if after:=send("GET",childPath+"?offset=0&limit=50","lab-c",nil);after.code!=200||!bytes.Equal(after.data,empty.data){t.Fatal("partially authorized POST persisted")}
+   })
+  }
+  t.Run("post-allowed-exact-id",func(t *testing.T){
+   body:=bodyFor(ids,0)
+   res:=run(t,"POST",childPath,body,append([]Operation{createOp},gets(body)...),-1,0,201,"")
+   ids[child.name]=res.field("id")
+   if res.field(ref.field)!=ids[ref.target]{t.Fatal("allowed POST did not assign target")}
+  })
+  if ids[child.name]==""{t.Fatal("successful setup POST missing")}
+  path:=childPath+"/"+ids[child.name]
+  cid,_:=parseReference(ids[child.name])
+  update:=op(child.name,"update",cid,false)
+  expected:=send("GET",path,"lab-c",nil)
+  requireRelationResponse(t,expected,200,"")
+  for _,tc:=range []struct{name string; mode,code int; fault string}{
+   {"patch-denied-exact-id",1,403,"denied"},
+   {"patch-denied-other-tenant",2,403,"denied"},
+   {"patch-denied-other-caller",3,403,"denied"},
+   {"patch-authority-unavailable",5,503,"authority-unavailable"},
+  }{
+   t.Run(tc.name,func(t *testing.T){
+    id:=deniedID
+    if second==""&&tc.mode!=1{id=parentID}
+    run(t,"PATCH",path,map[string]any{ref.field:strconv.FormatInt(id,10)},[]Operation{update,op(ref.target,"get",id,false)},1,tc.mode,tc.code,tc.fault)
+    after:=send("GET",path,"lab-c",nil)
+    if after.code!=200||!bytes.Equal(expected.data,after.data){t.Fatal("denied PATCH changed persisted data")}
+   })
+  }
+  t.Run("patch-allowed-exact-id",func(t *testing.T){
+   target,allowedID:=ids[ref.target],parentID
+   if second!=""{target,allowedID=second,deniedID}
+   res:=run(t,"PATCH",path,map[string]any{ref.field:target},[]Operation{update,op(ref.target,"get",allowedID,false)},-1,0,200,"")
+   if res.field(ref.field)!=target{t.Fatal("authorized PATCH lost reference")}
+   requireRelationResponse(t,send("PATCH",path,"lab-c",encoded(map[string]any{ref.field:ids[ref.target]})),200,"")
+  })
+  t.Run("scalar-patch-no-related-decisions",func(t *testing.T){
+   scalars:=relationBody(child,"100")
+   for _,r:=range child.refs{delete(scalars,r.field)}
+   if len(scalars)==0{t.Skip("NOT_APPLICABLE: declaration has no scalar fields")}
+   res:=run(t,"PATCH",path,scalars,[]Operation{update},-1,0,200,"")
+   for _,r:=range child.refs{if res.field(r.field)!=ids[r.target]{t.Fatal("scalar PATCH changed a reference")}}
+  })
+  t.Run("delete-incomplete-incoming-collection",func(t *testing.T){
+   target:=parentSpec
+   for _,candidate:=range labResources{
+    if candidate.name!=child.name&&ids[candidate.name]!=""&&len(candidate.incoming)>len(target.incoming){target=candidate}
+   }
+   parentItem:="/"+target.name+"/"+ids[target.name]
+   targetID,_:=parseReference(ids[target.name])
+   ops:=[]Operation{op(target.name,"delete",targetID,false)}
+   for _,source:=range target.incoming {ops=append(ops,op(source,"list",0,true))}
+   if len(ops)<2{t.Fatal("missing incoming collection guards")}
+   // In a graph with multiple incoming types, allow all but the last.
+   run(t,"DELETE",parentItem,nil,ops,len(ops)-1,4,403,"denied")
+   requireRelationResponse(t,send("GET",parentItem,"lab-c",nil),200,"")
+   requireRelationResponse(t,send("GET",path,"lab-c",nil),200,"")
+  })
+  if second!=""{
+   requireRelationResponse(t,send("DELETE",parentPath+"/"+second,"lab-c",nil),204,"")
+  }
+  remove(t,"lab-c",ids)
+ })
+ for _,mode:=range []string{"create","patch"}{
+  t.Run(mode+"-vs-delete",func(t *testing.T){
+   if mode=="patch"&&len(parentSpec.payloads)<2{
+    t.Skip("NOT_APPLICABLE: required current and replacement parents cannot coexist in a singleton unique target; same-ID PATCH, DELETE RESTRICT and create-vs-delete still run")
+   }
+   ids:=ancestorsOf(t,child,"lab-c")
+   target:=ids[ref.target]
+   if mode=="patch"{
+    ids[child.name]=create(t,child,"lab-c",ids,0)
+    target=create(t,parentSpec,"lab-c",ids,1)
+   }
+   ready:=make(chan struct{});var w sync.WaitGroup;w.Add(2)
+   var left,right labResponse
+   go func(){
+    defer w.Done();<-ready
+    if mode=="patch"{
+     left=send("PATCH",childPath+"/"+ids[child.name],"lab-c",encoded(map[string]any{ref.field:target}))
+    }else{
+     left=send("POST",childPath,"lab-c",encoded(bodyFor(ids,0)))
+    }
+   }()
+   go func(){defer w.Done();<-ready;right=send("DELETE",parentPath+"/"+target,"lab-c",nil)}()
+   close(ready);w.Wait()
+   if right.code==204 {requireRelationResponse(t,left,409,"reference-conflict")}else{
+    requireRelationResponse(t,right,409,"reference-conflict")
+    want:=201;if mode=="patch"{want=200}
+    requireRelationResponse(t,left,want,"")
+   }
+   if mode=="create"{
+    if right.code==204{delete(ids,ref.target)}else{ids[child.name]=left.field("id")}
+   }else if right.code!=204{
+    requireRelationResponse(t,send("DELETE",childPath+"/"+ids[child.name],"lab-c",nil),204,"")
+    delete(ids,child.name)
+    requireRelationResponse(t,send("DELETE",parentPath+"/"+target,"lab-c",nil),204,"")
+   }
+   remove(t,"lab-c",ids)
+   t.Logf("concurrent write=%d delete=%d",left.code,right.code)
+  })
+ }
+ t.Run("tenant-concurrent",func(t *testing.T){
+  a,b:=ancestorsOf(t,child,"lab-c"),ancestorsOf(t,child,"lab-d")
+  n:=min(4,len(child.payloads))
+  out:=make([]labResponse,2*n)
+  var w sync.WaitGroup
+  start:=make(chan struct{})
+  for i:=range out {
+   w.Add(1)
+   go func(){
+    defer w.Done();<-start
+    credential,ids:="lab-c",a
+    if i%2==1{credential,ids="lab-d",b}
+    out[i]=send("POST",childPath,credential,encoded(bodyFor(ids,i/2)))
+   }()
+  }
+  close(start);w.Wait()
+  for i,got:=range out {
+   requireRelationResponse(t,got,201,"")
+   own,other:="lab-c","lab-d";if i%2==1{own,other=other,own}
+   p:=childPath+"/"+got.field("id")
+   requireRelationResponse(t,send("GET",p,other,nil),404,"not-found")
+   requireRelationResponse(t,send("DELETE",p,own,nil),204,"")
+  }
+  remove(t,"lab-c",a);remove(t,"lab-d",b)
+  t.Logf("CONCURRENT_CREATES count=%d samples_per_tenant=%d",len(out),n)
+ })
+{{end}}

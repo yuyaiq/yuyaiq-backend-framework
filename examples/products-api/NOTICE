@@ -1,0 +1,16 @@
+YuyaIQ Backend Framework
+Copyright 2026 José David Villanueva Villalobos
+
+Apache License, Version 2.0 applies to YuyaIQ-owned code only.
+Third-party material retains its original license and copyright.
+External Go dependencies are referenced, not vendored in this source module.
+Obligations for redistributed binaries (including MPL-covered source availability)
+must be satisfied by the binary distributor. See the repository-level
+docs/distribution/third-party-licenses.json for the scoped dependency inventory.
+Candidate only: rights of distribution and notice completeness require review.
+
+Generated Go code in internal/api is produced by Ogen v1.26.0
+(Apache-2.0; LICENSE.OGEN). The three internal/catalogsql files are produced
+by SQLC v1.31.1 (MIT, Copyright (c) 2024 Riza, Inc.; LICENSE.SQLC).
+These upstream terms are retained for template-derived code as applicable;
+no relicensing of third-party material is asserted.

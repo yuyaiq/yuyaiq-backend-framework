@@ -1,0 +1,14 @@
+package main
+
+import (
+ "context"
+ "errors"
+
+ app "{{.Module}}"
+)
+
+// Supply your trusted IAM-backed resource authority here. No identity header is
+// trusted implicitly and the default composition refuses to start.
+func configureAuthority(context.Context)(app.Authority,error){
+ return nil,errors.New("trusted resource authority not configured")
+}

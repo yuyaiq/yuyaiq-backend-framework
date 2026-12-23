@@ -1,0 +1,8 @@
+github.com/go-jose/go-jose/v4 v4.1.9 h1:pKfeQkig1NmgK4hJrZYXLEYURXfoJB61Larw0uIW4gY=
+github.com/go-jose/go-jose/v4 v4.1.9/go.mod h1:x4oUasVrzR7071A4TnHLGSPpNOm2a21K9Kf04k1rs08=
+github.com/yuyaiq/yuyaiq-backend-framework/adapters/oidcsecurity v0.1.1-preview.1 h1:LhVP5IwDQNnrnkyHNgAZoOgM7R59Qrd6+Fwi6n/QcPY=
+github.com/yuyaiq/yuyaiq-backend-framework/adapters/oidcsecurity v0.1.1-preview.1/go.mod h1:HNNG0FQdej+ZHu4SdDH62kjLWe0n8Ncawk9aXK05vP8=
+github.com/yuyaiq/yuyaiq-backend-framework/core v0.1.1-preview.1 h1:OZhyrINER6bAwbInyRV7q6Fw/1Dzi4ETndeKuPtiGPM=
+github.com/yuyaiq/yuyaiq-backend-framework/core v0.1.1-preview.1/go.mod h1:wlr+zMulpETBf2pCogtrCCB30Vabz1ak3Op14ycH/XQ=
+github.com/yuyaiq/yuyaiq-backend-framework/oauthclient v0.1.1-preview.1 h1:yBAAeefJo7f1M+LtWsCdYmVe1VC/pE0gf1IWixLiF+o=
+github.com/yuyaiq/yuyaiq-backend-framework/oauthclient v0.1.1-preview.1/go.mod h1:Eld1aaqauXM4OYz9JIVZujsYN2wxUogQJINsX++Km4A=

@@ -1,0 +1,6 @@
+package jobs
+
+// Application-owned extension: supply a bounded Validate and transactional Local
+// callback before running. Local must use only the supplied pgx.Tx (no remote I/O).
+// Change job identity in the declarative specification, not in this file.
+var {{.Go}} = jobCallbacks{}

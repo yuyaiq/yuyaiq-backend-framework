@@ -1,0 +1,26 @@
+package app
+
+import (
+ "context"
+ "errors"
+ "time"
+ otelx "github.com/yuyaiq/yuyaiq-backend-framework/adapters/otel"
+ "github.com/yuyaiq/yuyaiq-backend-framework/core/postgresjobs"
+)
+func telemetry(ctx context.Context,cfg Config)(func(postgresjobs.Observation),func(context.Context)error,error){
+ if cfg.Endpoint==""{return nil,nil,errors.New("missing YBF_OTLP_ENDPOINT")}
+ options:=otelx.DefaultConfig({{quote .Spec.Name}})
+ options.Endpoint=cfg.Endpoint
+ options.SampleRate=0
+ options.ExportInterval=time.Second
+ options.ShutdownTimeout=2*time.Second
+ provider,e:=otelx.New(ctx,options)
+ if e!=nil{return nil,nil,errors.New("telemetry configuration or startup failed")}
+ observer,e:=provider.JobObserver()
+ if e!=nil{
+  cleanup,cancel:=context.WithTimeout(context.Background(),2*time.Second);defer cancel()
+  _=provider.Shutdown(cleanup)
+  return nil,nil,errors.New("job telemetry observer unavailable")
+ }
+ return func(v postgresjobs.Observation){observer(v.Outcome,v.Duration)},provider.Shutdown,nil
+}

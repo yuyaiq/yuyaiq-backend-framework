@@ -1,0 +1,28 @@
+package jobs
+
+import (
+ "context"
+ "encoding/json"
+ "errors"
+
+ "github.com/jackc/pgx/v5"
+ "github.com/yuyaiq/yuyaiq-backend-framework/core/postgresjobs"
+)
+
+// jobCallbacks is the application-facing extension surface. Identities are
+// derived exclusively from the validated, normalized generator specification.
+type jobCallbacks struct {
+ Validate func(json.RawMessage) error
+ Local func(context.Context, pgx.Tx, postgresjobs.Job) error
+}
+
+func Definitions() ([]postgresjobs.Definition,error) {
+ defs:=[]postgresjobs.Definition{
+ {{range .Spec.Jobs}}{Kind: {{quote .Kind}}, Version: {{.Version}}, Mode: postgresjobs.Local, Validate: {{.Go}}.Validate, Local: {{.Go}}.Local},
+ {{end}}
+ }
+ for _,d:=range defs {
+  if d.Local==nil||d.Validate==nil{return nil,errors.New("worker job implementation required")}
+ }
+ return defs,nil
+}

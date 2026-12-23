@@ -1,0 +1,9 @@
+package app
+
+import (
+ "context"
+ "github.com/yuyaiq/yuyaiq-backend-framework/core/postgresjobs"
+)
+func telemetry(context.Context,Config)(func(postgresjobs.Observation),func(context.Context)error,error){
+ return nil,func(context.Context)error{return nil},nil
+}

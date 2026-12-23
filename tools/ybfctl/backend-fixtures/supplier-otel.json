@@ -1,0 +1,17 @@
+{
+  "schema": "ybf.generator/v1",
+  "name": "supplier-management",
+  "module": "example.com/yuya/supplier-management",
+  "application": {"schema":"ybf.application/v1","profile":"postgres","enable":["otel"]},
+  "tenantIsolation": true,
+  "maxConnections": 2,
+  "resources": [{
+    "name": "supplier",
+    "fields": [
+      {"name":"code","type":"string","required":true,"minLength":1,"maxLength":20,"unique":true},
+      {"name":"name","type":"string","required":true,"minLength":1,"maxLength":80},
+      {"name":"active","type":"boolean","required":true}
+    ],
+    "operations": {"list":"supplier.list","get":"supplier.get","create":"supplier.create","update":"supplier.update","delete":"supplier.delete"}
+  }]
+}

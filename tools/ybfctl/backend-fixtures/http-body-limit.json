@@ -1,0 +1,136 @@
+{
+  "schema": "ybf.generator/v1",
+  "name": "http-body-limit",
+  "module": "example.com/yuya/http-body-limit",
+  "application": {
+    "schema": "ybf.application/v1",
+    "profile": "postgres",
+    "enable": []
+  },
+  "tenantIsolation": true,
+  "maxConnections": 1,
+  "resources": [
+    {
+      "name": "record",
+      "fields": [
+        {
+          "name": "prop00000000000000000001",
+          "type": "string",
+          "required": true,
+          "minLength": 1024,
+          "maxLength": 1024
+        },
+        {
+          "name": "prop00000000000000000002",
+          "type": "string",
+          "required": true,
+          "minLength": 1024,
+          "maxLength": 1024
+        },
+        {
+          "name": "prop00000000000000000003",
+          "type": "string",
+          "required": true,
+          "minLength": 1024,
+          "maxLength": 1024
+        },
+        {
+          "name": "prop00000000000000000004",
+          "type": "string",
+          "required": true,
+          "minLength": 1024,
+          "maxLength": 1024
+        },
+        {
+          "name": "prop00000000000000000005",
+          "type": "string",
+          "required": true,
+          "minLength": 1024,
+          "maxLength": 1024
+        },
+        {
+          "name": "prop00000000000000000006",
+          "type": "string",
+          "required": true,
+          "minLength": 1024,
+          "maxLength": 1024
+        },
+        {
+          "name": "prop00000000000000000007",
+          "type": "string",
+          "required": true,
+          "minLength": 1024,
+          "maxLength": 1024
+        },
+        {
+          "name": "prop00000000000000000008",
+          "type": "string",
+          "required": true,
+          "minLength": 1024,
+          "maxLength": 1024
+        },
+        {
+          "name": "prop00000000000000000009",
+          "type": "string",
+          "required": true,
+          "minLength": 1024,
+          "maxLength": 1024
+        },
+        {
+          "name": "prop00000000000000000010",
+          "type": "string",
+          "required": true,
+          "minLength": 1024,
+          "maxLength": 1024
+        },
+        {
+          "name": "prop00000000000000000011",
+          "type": "string",
+          "required": true,
+          "minLength": 1024,
+          "maxLength": 1024
+        },
+        {
+          "name": "prop00000000000000000012",
+          "type": "string",
+          "required": true,
+          "minLength": 1024,
+          "maxLength": 1024
+        },
+        {
+          "name": "prop00000000000000000013",
+          "type": "string",
+          "required": true,
+          "minLength": 1024,
+          "maxLength": 1024
+        },
+        {
+          "name": "prop00000000000000000014",
+          "type": "string",
+          "required": true,
+          "minLength": 1024,
+          "maxLength": 1024
+        },
+        {
+          "name": "prop00000000000000000015",
+          "type": "string",
+          "required": true,
+          "minLength": 1024,
+          "maxLength": 1024
+        },
+        {
+          "name": "prop00000000000000000016",
+          "type": "string",
+          "required": true,
+          "minLength": 1024,
+          "maxLength": 1024
+        }
+      ],
+      "operations": {
+        "create": "record.create",
+        "update": "record.update",
+        "get": "record.get"
+      }
+    }
+  ]
+}

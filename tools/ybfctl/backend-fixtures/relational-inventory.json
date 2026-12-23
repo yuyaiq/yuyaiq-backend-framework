@@ -1,0 +1,115 @@
+{
+  "schema": "ybf.generator/v1",
+  "contract": "relational-resource-crud/1",
+  "name": "relational-inventory",
+  "module": "example.com/yuya/relational-inventory",
+  "application": {
+    "schema": "ybf.application/v1",
+    "profile": "postgres",
+    "enable": []
+  },
+  "tenantIsolation": true,
+  "maxConnections": 8,
+  "resources": [
+    {
+      "name": "product",
+      "fields": [
+        {
+          "name": "title",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 24
+        },
+        {
+          "name": "active",
+          "type": "boolean",
+          "required": true
+        },
+        {
+          "name": "categoryref",
+          "type": "reference",
+          "required": true
+        },
+        {
+          "name": "supplierref",
+          "type": "reference",
+          "required": true
+        }
+      ],
+      "operations": {
+        "list": "product.list",
+        "get": "product.get",
+        "create": "product.create",
+        "update": "product.update",
+        "delete": "product.delete"
+      }
+    },
+    {
+      "name": "category",
+      "fields": [
+        {
+          "name": "title",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 24
+        },
+        {
+          "name": "active",
+          "type": "boolean",
+          "required": true
+        }
+      ],
+      "operations": {
+        "list": "category.list",
+        "get": "category.get",
+        "create": "category.create",
+        "update": "category.update",
+        "delete": "category.delete"
+      }
+    },
+    {
+      "name": "supplier",
+      "fields": [
+        {
+          "name": "title",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 24
+        },
+        {
+          "name": "active",
+          "type": "boolean",
+          "required": true
+        }
+      ],
+      "operations": {
+        "list": "supplier.list",
+        "get": "supplier.get",
+        "create": "supplier.create",
+        "update": "supplier.update",
+        "delete": "supplier.delete"
+      }
+    }
+  ],
+  "relationships": [
+    {
+      "source": "product",
+      "field": "categoryref",
+      "target": "category",
+      "cardinality": "many-to-one",
+      "required": true,
+      "onDelete": "restrict"
+    },
+    {
+      "source": "product",
+      "field": "supplierref",
+      "target": "supplier",
+      "cardinality": "many-to-one",
+      "required": true,
+      "onDelete": "restrict"
+    }
+  ]
+}

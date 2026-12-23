@@ -1,0 +1,10 @@
+{
+  "schema": "ybf.worker.generator/v1",
+  "name": "shipment-worker",
+  "module": "example.com/worker-lab/shipment",
+  "application": {"schema": "ybf.application/v1", "profile": "worker-standalone", "enable": []},
+  "tenantIsolation": true,
+  "maxConnections": 4,
+  "concurrency": 2,
+  "jobs": [{"kind": "shipment-summary", "version": 1, "mode": "local"}]
+}

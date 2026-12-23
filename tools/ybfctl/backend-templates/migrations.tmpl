@@ -1,0 +1,39 @@
+package migrations
+
+import (
+ "context"
+ "database/sql"
+ "embed"
+ "errors"
+
+ _ "github.com/jackc/pgx/v5/stdlib"
+ "github.com/pressly/goose/v3"
+)
+
+//go:embed *.sql
+var files embed.FS
+
+func Up(ctx context.Context,dsn string)error{
+ if dsn==""{return errors.New("migration DSN required")}
+ db,e:=sql.Open("pgx",dsn);if e!=nil{return errors.New("invalid migration configuration")}
+ defer db.Close()
+ db.SetMaxOpenConns(1)
+ p,e:=goose.NewProvider(goose.DialectPostgres,db,files)
+ if e!=nil{return errors.New("migration configuration failed")}
+ if _,e=p.Up(ctx);e!=nil{return errors.New("migration failed")}
+ return nil
+}
+{{if .Spec.Relational}}
+// Down explicitly rolls back the initial application migration. The caller owns
+// lifecycle and backups; this is never invoked by the serving process.
+func Down(ctx context.Context,dsn string)error{
+ if dsn==""{return errors.New("migration DSN required")}
+ db,e:=sql.Open("pgx",dsn);if e!=nil{return errors.New("invalid migration configuration")}
+ defer db.Close()
+ db.SetMaxOpenConns(1)
+ p,e:=goose.NewProvider(goose.DialectPostgres,db,files)
+ if e!=nil{return errors.New("migration configuration failed")}
+ if _,e=p.Down(ctx);e!=nil{return errors.New("migration rollback failed")}
+ return nil
+}
+{{end -}}

@@ -1,0 +1,210 @@
+{
+  "official": false,
+  "simulation_only": true,
+  "modules": [
+    {
+      "go_mod_sum": "h1:wlr+zMulpETBf2pCogtrCCB30Vabz1ak3Op14ycH/XQ=",
+      "go_sum": "h1:OZhyrINER6bAwbInyRV7q6Fw/1Dzi4ETndeKuPtiGPM=",
+      "info_sha256": "31d5750691ef4460b942fc3beeaf96c2e1c0d7266a80e090e315c55bf612f3fe",
+      "info_time": "2026-12-23T03:31:00Z",
+      "mod_sha256": "445d4fc389f627a1ff72ce71415a56a625b9bd232828824698abf91f42ba6bbb",
+      "path": "github.com/yuyaiq/yuyaiq-backend-framework/core",
+      "version": "v0.1.1-preview.1",
+      "zip_sha256": "0d50346b6a85d07d984c37466a007143a21666951e03b1491526b1c5ff05d63e",
+      "source_sha": "0d50346b6a85d07d984c37466a007143a21666951e03b1491526b1c5ff05d63e"
+    },
+    {
+      "go_mod_sum": "h1:LHOW9XQU12SCicG0fGVtfVlhMAtJIg9FIjtmgZw99Pc=",
+      "go_sum": "h1:2OTZeKOLuV47tMzChrTLteDIWBrMAlTLxyVbX6ocz7o=",
+      "info_sha256": "31d5750691ef4460b942fc3beeaf96c2e1c0d7266a80e090e315c55bf612f3fe",
+      "info_time": "2026-12-23T03:31:00Z",
+      "mod_sha256": "db27e1dcd1071f608f630b61616b36a36f00132b700bb49e7cf0886f33887af0",
+      "path": "github.com/yuyaiq/yuyaiq-backend-framework/adapters/valkeycache",
+      "version": "v0.1.1-preview.1",
+      "zip_sha256": "6ec759ac9680d0a1d33b248cbc45a5fe6b8b689c4df301aa5037c77ac9dd7725",
+      "source_sha": "6ec759ac9680d0a1d33b248cbc45a5fe6b8b689c4df301aa5037c77ac9dd7725"
+    },
+    {
+      "go_mod_sum": "h1:A83un6wENf0HelKyxTnvDUqjDdNIOH/yCyvye5likiI=",
+      "go_sum": "h1:2xq+Rx1n+Dm86gceZwdIGl2juJ2gkVDDX2N/9e2IjQ4=",
+      "info_sha256": "31d5750691ef4460b942fc3beeaf96c2e1c0d7266a80e090e315c55bf612f3fe",
+      "info_time": "2026-12-23T03:31:00Z",
+      "mod_sha256": "99e49971b50d1ec23971b1df44ece9c06193af74b12c948d705c3dcf3f4930d7",
+      "path": "github.com/yuyaiq/yuyaiq-backend-framework/adapters/httpsecurity",
+      "version": "v0.1.1-preview.1",
+      "zip_sha256": "163f6e3835892d992685f563b71800317f4fd34d4310fd8869e22ab862fae5c1",
+      "source_sha": "163f6e3835892d992685f563b71800317f4fd34d4310fd8869e22ab862fae5c1"
+    },
+    {
+      "go_mod_sum": "h1:SCh4uEd+JH92EZbpTiza3et1KjnbA62AumPrh1vv8DI=",
+      "go_sum": "h1:i7xBKGqLYruh3tT5nboCCGpOsIhSkV9pIt2CeX7DS58=",
+      "info_sha256": "31d5750691ef4460b942fc3beeaf96c2e1c0d7266a80e090e315c55bf612f3fe",
+      "info_time": "2026-12-23T03:31:00Z",
+      "mod_sha256": "6e39b8f850d7dd9f83b15791aeb833e3a912eb85ce1fa7cb04822a3cea6f1ab8",
+      "path": "github.com/yuyaiq/yuyaiq-backend-framework/adapters/openbao",
+      "version": "v0.1.1-preview.1",
+      "zip_sha256": "c5d6c7d18a0c72d7c08ef47cdc5af65d4a377c322d786355ec2a84969ebd43a1",
+      "source_sha": "c5d6c7d18a0c72d7c08ef47cdc5af65d4a377c322d786355ec2a84969ebd43a1"
+    },
+    {
+      "go_mod_sum": "h1:buhko0Ynz0SmsEmxsIVwMGcSgRDLP8vEkPfAlh2zYxg=",
+      "go_sum": "h1:/PWM3RIjotKiqK7pifeqhRKXsT2ZA5k+PHAfgEfhXNw=",
+      "info_sha256": "31d5750691ef4460b942fc3beeaf96c2e1c0d7266a80e090e315c55bf612f3fe",
+      "info_time": "2026-12-23T03:31:00Z",
+      "mod_sha256": "30537385f6eac68dc4c64028fef07006ba6b9f7e562914a945b36b379dc06ff6",
+      "path": "github.com/yuyaiq/yuyaiq-backend-framework/adapters/eventnats",
+      "version": "v0.1.1-preview.1",
+      "zip_sha256": "267e9d00c8de6b01ee93fb32a093ae03e17339c3a43db61068ebb4430ec510da",
+      "source_sha": "267e9d00c8de6b01ee93fb32a093ae03e17339c3a43db61068ebb4430ec510da"
+    },
+    {
+      "go_mod_sum": "h1:HNNG0FQdej+ZHu4SdDH62kjLWe0n8Ncawk9aXK05vP8=",
+      "go_sum": "h1:LhVP5IwDQNnrnkyHNgAZoOgM7R59Qrd6+Fwi6n/QcPY=",
+      "info_sha256": "31d5750691ef4460b942fc3beeaf96c2e1c0d7266a80e090e315c55bf612f3fe",
+      "info_time": "2026-12-23T03:31:00Z",
+      "mod_sha256": "012b9df98d23d9f42af67acfee2c7f3d3fcaafab6fe39adca68cd7fe16bc4eb3",
+      "path": "github.com/yuyaiq/yuyaiq-backend-framework/adapters/oidcsecurity",
+      "version": "v0.1.1-preview.1",
+      "zip_sha256": "7ee32126049ef9699e034c0c915293227d20c37f726bfc2876518ccb705ff8e3",
+      "source_sha": "7ee32126049ef9699e034c0c915293227d20c37f726bfc2876518ccb705ff8e3"
+    },
+    {
+      "go_mod_sum": "h1:xwhRHcY7OztDv/5TNlcJ+hODHqHzDL5w8Bhs2hTuGfw=",
+      "go_sum": "h1:ueF0OO3AhGXrfJbnIQJD3Qbz5lLDFTsve8XkmiMSFAo=",
+      "info_sha256": "31d5750691ef4460b942fc3beeaf96c2e1c0d7266a80e090e315c55bf612f3fe",
+      "info_time": "2026-12-23T03:31:00Z",
+      "mod_sha256": "5041064062900e6b4a9d2c0212b9f42324796409052488ff72ecca6251544806",
+      "path": "github.com/yuyaiq/yuyaiq-backend-framework/adapters/introspectionsecurity",
+      "version": "v0.1.1-preview.1",
+      "zip_sha256": "eee953ef0e715b7b3d7657480ac16596c4a3f244a33e259993566195ba9c3086",
+      "source_sha": "eee953ef0e715b7b3d7657480ac16596c4a3f244a33e259993566195ba9c3086"
+    },
+    {
+      "go_mod_sum": "h1:C0VNLEI/xvS/z/w7YIv9WhWsRA2r+ZZpUC4rHGQcBTQ=",
+      "go_sum": "h1:gKE5k0DUHtqiWOmdCI70pI56C6cwLacCPiosMyKLbK4=",
+      "info_sha256": "31d5750691ef4460b942fc3beeaf96c2e1c0d7266a80e090e315c55bf612f3fe",
+      "info_time": "2026-12-23T03:31:00Z",
+      "mod_sha256": "5bda4c85f89c2b91a7692b258d0ce549c6ef0be5bf78efb5e2a710961d93576c",
+      "path": "github.com/yuyaiq/yuyaiq-backend-framework/adapters/otel",
+      "version": "v0.1.1-preview.1",
+      "zip_sha256": "ffa2dce540cb37b1f346843f0fbf4721a6257f20625dac92d2861fea64f9ef57",
+      "source_sha": "ffa2dce540cb37b1f346843f0fbf4721a6257f20625dac92d2861fea64f9ef57"
+    },
+    {
+      "go_mod_sum": "h1:EMOoQa/jQV6yVOiSaz+vY4LT5Tqo8QDCT1okc+XebDk=",
+      "go_sum": "h1:/AbTjTi0m3FbFs3tykfYlMLG5ox8s8ymRSP++S8clIE=",
+      "info_sha256": "31d5750691ef4460b942fc3beeaf96c2e1c0d7266a80e090e315c55bf612f3fe",
+      "info_time": "2026-12-23T03:31:00Z",
+      "mod_sha256": "6e98dda487c605d9d0a4ec360b7415d440022df43bc61ee012af3372a3aa3842",
+      "path": "github.com/yuyaiq/yuyaiq-backend-framework/core/postgres",
+      "version": "v0.1.1-preview.1",
+      "zip_sha256": "c296825b38805e2cb5c0f2f04e4619449ac96b433f28d72507e326609a6bd112",
+      "source_sha": "c296825b38805e2cb5c0f2f04e4619449ac96b433f28d72507e326609a6bd112"
+    },
+    {
+      "go_mod_sum": "h1:Eld1aaqauXM4OYz9JIVZujsYN2wxUogQJINsX++Km4A=",
+      "go_sum": "h1:yBAAeefJo7f1M+LtWsCdYmVe1VC/pE0gf1IWixLiF+o=",
+      "info_sha256": "31d5750691ef4460b942fc3beeaf96c2e1c0d7266a80e090e315c55bf612f3fe",
+      "info_time": "2026-12-23T03:31:00Z",
+      "mod_sha256": "162c2ee4d2450c31b1262404aaad705aad53c3384f8664bc9102b825b0dbaa6d",
+      "path": "github.com/yuyaiq/yuyaiq-backend-framework/oauthclient",
+      "version": "v0.1.1-preview.1",
+      "zip_sha256": "5b4e23e4d20c719d3ef2806cfb6f4076641825797805430d0b7b51b23b5bc03d",
+      "source_sha": "5b4e23e4d20c719d3ef2806cfb6f4076641825797805430d0b7b51b23b5bc03d"
+    },
+    {
+      "go_mod_sum": "h1:pGScFq3uIuYXHPyJsgf2VADRctMG/sLth/a20hzniPE=",
+      "go_sum": "h1:+NjFbA0CNpodzxvX0jecmOEwesvZQiOmVcqNHH/zcxA=",
+      "info_sha256": "31d5750691ef4460b942fc3beeaf96c2e1c0d7266a80e090e315c55bf612f3fe",
+      "info_time": "2026-12-23T03:31:00Z",
+      "mod_sha256": "e8c0b7ac0e3c169805bddc5128907bbd6e38ace396316b09828b24aafccf0547",
+      "path": "github.com/yuyaiq/yuyaiq-backend-framework/bff",
+      "version": "v0.1.1-preview.1",
+      "zip_sha256": "47b0262d918619354957c6733db07fc86cc8d9ce86d4e628ee3f146bc97edec4",
+      "source_sha": "47b0262d918619354957c6733db07fc86cc8d9ce86d4e628ee3f146bc97edec4"
+    },
+    {
+      "go_mod_sum": "h1:6KdydKBSUFnw8Z6oJWTCiqT33XKZwhhyp3Rxlx0j0wM=",
+      "go_sum": "h1:UMMel0GNtjgDvlt9n6MeWdMTJ1Ylu1dmX5yhzUhMYoc=",
+      "info_sha256": "31d5750691ef4460b942fc3beeaf96c2e1c0d7266a80e090e315c55bf612f3fe",
+      "info_time": "2026-12-23T03:31:00Z",
+      "mod_sha256": "87b26e40d79af81c36ecf38609f7535bcbbe73e0824fb954b7630fc41ff5d982",
+      "path": "github.com/yuyaiq/yuyaiq-backend-framework/adapters/valkeybff",
+      "version": "v0.1.1-preview.1",
+      "zip_sha256": "e1a61cf04c6db4855ff87fbd33d1186956800fa464063db37163492dee4a69b5",
+      "source_sha": "e1a61cf04c6db4855ff87fbd33d1186956800fa464063db37163492dee4a69b5"
+    },
+    {
+      "go_mod_sum": "h1:KrNKxlhXYxRSX7kJ6JB8of6M6LXI7/rCwav0CHlHKpo=",
+      "go_sum": "h1:G483gsn8die7ADHHd8/YG2o38LPoVhpfhgGKZ5QGIFs=",
+      "info_sha256": "31d5750691ef4460b942fc3beeaf96c2e1c0d7266a80e090e315c55bf612f3fe",
+      "info_time": "2026-12-23T03:31:00Z",
+      "mod_sha256": "ae9dd0080dbcba02117c512c2f4b9e90d97d45806ea56456cc27bf96d07f6279",
+      "path": "github.com/yuyaiq/yuyaiq-backend-framework/adapters/postgresbff",
+      "version": "v0.1.1-preview.1",
+      "zip_sha256": "b00be5809ef73d80571fc9eeee1ab85f0c1dbcb053a021d5ae09e839218ed19f",
+      "source_sha": "b00be5809ef73d80571fc9eeee1ab85f0c1dbcb053a021d5ae09e839218ed19f"
+    },
+    {
+      "go_mod_sum": "h1:cj6TPG1aDlQMP5jBh5h4ATiwDbIvMZP5QDanRVt0tl4=",
+      "go_sum": "h1:8pRqssNzz2+XyOK0jqzhe+CD3vuKG764JyI2PD450AY=",
+      "info_sha256": "31d5750691ef4460b942fc3beeaf96c2e1c0d7266a80e090e315c55bf612f3fe",
+      "info_time": "2026-12-23T03:31:00Z",
+      "mod_sha256": "415c15c81599d3724a6984d6197542cd0cc5fac5d80d160ee9945c2658944009",
+      "path": "github.com/yuyaiq/yuyaiq-backend-framework/adapters/postgresaudit",
+      "version": "v0.1.1-preview.1",
+      "zip_sha256": "0a09e06ea2bd1dc3e2b05c1c87d2f59f83b96692d23ad47a8bf78f8539e77609",
+      "source_sha": "0a09e06ea2bd1dc3e2b05c1c87d2f59f83b96692d23ad47a8bf78f8539e77609"
+    },
+    {
+      "go_mod_sum": "h1:yBRyrZjEvLiwoVTf93yALO4BDnu6VCrUARCWzPuopfk=",
+      "go_sum": "h1:KsyKCuHBcZFPHuOInRgpyfmrdXkUf6HyGA9pMYmWMgE=",
+      "info_sha256": "31d5750691ef4460b942fc3beeaf96c2e1c0d7266a80e090e315c55bf612f3fe",
+      "info_time": "2026-12-23T03:31:00Z",
+      "mod_sha256": "17bbe9aed0d4962b32b881bc3c1ffcddbbf3a00f21831f8d1d758bfd372d0a8b",
+      "path": "github.com/yuyaiq/yuyaiq-backend-framework/adapters/postgresgrants",
+      "version": "v0.1.1-preview.1",
+      "zip_sha256": "1f7ff31557a6ecb82ec5a82b1ee43fbc54675fa5bccb89108814ffc870a8ab84",
+      "source_sha": "1f7ff31557a6ecb82ec5a82b1ee43fbc54675fa5bccb89108814ffc870a8ab84"
+    },
+    {
+      "go_mod_sum": "h1:jcUYQaxXJD576Vi1esd1uIpMW+ifcw54R53osA6JFvA=",
+      "go_sum": "h1:16ffvwueMGtGFLBM9PqibiqX0GdtPtekaiC7Bckb7fI=",
+      "info_sha256": "31d5750691ef4460b942fc3beeaf96c2e1c0d7266a80e090e315c55bf612f3fe",
+      "info_time": "2026-12-23T03:31:00Z",
+      "mod_sha256": "005b68020d88028006bb60871fb842eb719bcf70d027b715d126fa588a9dbd7d",
+      "path": "github.com/yuyaiq/yuyaiq-backend-framework/core/postgresjobs",
+      "version": "v0.1.1-preview.1",
+      "zip_sha256": "eb3647f1d5299ba0f17afdaa73ecaa79a65efb2ed66b5bc055b3560821c26486",
+      "source_sha": "eb3647f1d5299ba0f17afdaa73ecaa79a65efb2ed66b5bc055b3560821c26486"
+    },
+    {
+      "go_mod_sum": "h1:pWx0fZQXoxoW4XvAq+TS6ADvAuDu94r7HhqzWCPuAPk=",
+      "go_sum": "h1:ztD3gd/GkZ7zPHTdMt6bdlEtfRXDr0TmbrVhL7Q7jFw=",
+      "info_sha256": "31d5750691ef4460b942fc3beeaf96c2e1c0d7266a80e090e315c55bf612f3fe",
+      "info_time": "2026-12-23T03:31:00Z",
+      "mod_sha256": "13b814032f07bf2bf3bbd3ae6d57793d82127629586852c018f70441e74a83cb",
+      "path": "github.com/yuyaiq/yuyaiq-backend-framework/core/postgresevents",
+      "version": "v0.1.1-preview.1",
+      "zip_sha256": "df5dcc104fd59bdebe6bb651117a9a6f33f6902f31cd381ff4c0154f0d77a11e",
+      "source_sha": "df5dcc104fd59bdebe6bb651117a9a6f33f6902f31cd381ff4c0154f0d77a11e"
+    }
+  ],
+  "cli": {
+    "go_mod_sum": "h1:6kqmPpQBRuA3ozMc+D0/FG6pbU5wPDHT5mHad8qUrI8=",
+    "go_sum": "h1:TueK5+LCbGxRIEwonsLw5943YSB70sq70cXTU1KFILg=",
+    "info_sha256": "31d5750691ef4460b942fc3beeaf96c2e1c0d7266a80e090e315c55bf612f3fe",
+    "info_time": "2026-12-23T03:31:00Z",
+    "mod_sha256": "542c0b08a2047dc346de68b672b2561b59c90c365cf5a201b020f0db373a9e8d",
+    "path": "github.com/yuyaiq/yuyaiq-backend-framework/tools/ybfctl",
+    "version": "v0.1.1-preview.1",
+    "zip_sha256": "cc7045e9a39824211254b56f56550b1f1812c148728465644fc7d99a305f5967",
+    "source_sha": "cc7045e9a39824211254b56f56550b1f1812c148728465644fc7d99a305f5967"
+  },
+  "source_only_modules": [
+    "examples/products-api",
+    "tools/openapicheck"
+  ],
+  "minimum_go": "1.27.5",
+  "manifest_scope": "repository source-level BOM; outside module ZIPs; actual release metadata remains unbound"
+}

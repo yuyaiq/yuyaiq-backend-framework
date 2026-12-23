@@ -1,0 +1,300 @@
+{
+  "schema": "ybf.generator/v1",
+  "contract": "relational-resource-crud/1",
+  "name": "relational-boundary",
+  "module": "example.com/yuya/relational-boundary",
+  "application": {
+    "schema": "ybf.application/v1",
+    "profile": "postgres",
+    "enable": []
+  },
+  "tenantIsolation": true,
+  "maxConnections": 8,
+  "resources": [
+    {
+      "name": "desk",
+      "fields": [
+        {
+          "name": "title",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 24
+        },
+        {
+          "name": "active",
+          "type": "boolean",
+          "required": true
+        },
+        {
+          "name": "shiftref",
+          "type": "reference",
+          "required": true
+        }
+      ],
+      "operations": {
+        "list": "desk.list",
+        "get": "desk.get",
+        "create": "desk.create",
+        "update": "desk.update",
+        "delete": "desk.delete"
+      }
+    },
+    {
+      "name": "shift",
+      "fields": [
+        {
+          "name": "title",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 24
+        },
+        {
+          "name": "active",
+          "type": "boolean",
+          "required": true
+        },
+        {
+          "name": "officeref",
+          "type": "reference",
+          "required": true
+        }
+      ],
+      "operations": {
+        "list": "shift.list",
+        "get": "shift.get",
+        "create": "shift.create",
+        "update": "shift.update",
+        "delete": "shift.delete"
+      }
+    },
+    {
+      "name": "office",
+      "fields": [
+        {
+          "name": "title",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 24
+        },
+        {
+          "name": "active",
+          "type": "boolean",
+          "required": true
+        },
+        {
+          "name": "regionref",
+          "type": "reference",
+          "required": true
+        }
+      ],
+      "operations": {
+        "list": "office.list",
+        "get": "office.get",
+        "create": "office.create",
+        "update": "office.update",
+        "delete": "office.delete"
+      }
+    },
+    {
+      "name": "unit",
+      "fields": [
+        {
+          "name": "title",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 24
+        },
+        {
+          "name": "active",
+          "type": "boolean",
+          "required": true
+        },
+        {
+          "name": "regionref",
+          "type": "reference",
+          "required": true
+        }
+      ],
+      "operations": {
+        "list": "unit.list",
+        "get": "unit.get",
+        "create": "unit.create",
+        "update": "unit.update",
+        "delete": "unit.delete"
+      }
+    },
+    {
+      "name": "zone",
+      "fields": [
+        {
+          "name": "title",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 24
+        },
+        {
+          "name": "active",
+          "type": "boolean",
+          "required": true
+        },
+        {
+          "name": "regionref",
+          "type": "reference",
+          "required": true
+        }
+      ],
+      "operations": {
+        "list": "zone.list",
+        "get": "zone.get",
+        "create": "zone.create",
+        "update": "zone.update",
+        "delete": "zone.delete"
+      }
+    },
+    {
+      "name": "region",
+      "fields": [
+        {
+          "name": "title",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 24
+        },
+        {
+          "name": "active",
+          "type": "boolean",
+          "required": true
+        }
+      ],
+      "operations": {
+        "list": "region.list",
+        "get": "region.get",
+        "create": "region.create",
+        "update": "region.update",
+        "delete": "region.delete"
+      }
+    },
+    {
+      "name": "role",
+      "fields": [
+        {
+          "name": "title",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 24
+        },
+        {
+          "name": "active",
+          "type": "boolean",
+          "required": true
+        },
+        {
+          "name": "teamref",
+          "type": "reference",
+          "required": true
+        }
+      ],
+      "operations": {
+        "list": "role.list",
+        "get": "role.get",
+        "create": "role.create",
+        "update": "role.update",
+        "delete": "role.delete"
+      }
+    },
+    {
+      "name": "team",
+      "fields": [
+        {
+          "name": "title",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 24
+        },
+        {
+          "name": "active",
+          "type": "boolean",
+          "required": true
+        },
+        {
+          "name": "unitref",
+          "type": "reference",
+          "required": true
+        }
+      ],
+      "operations": {
+        "list": "team.list",
+        "get": "team.get",
+        "create": "team.create",
+        "update": "team.update",
+        "delete": "team.delete"
+      }
+    }
+  ],
+  "relationships": [
+    {
+      "source": "desk",
+      "field": "shiftref",
+      "target": "shift",
+      "cardinality": "many-to-one",
+      "required": true,
+      "onDelete": "restrict"
+    },
+    {
+      "source": "role",
+      "field": "teamref",
+      "target": "team",
+      "cardinality": "many-to-one",
+      "required": true,
+      "onDelete": "restrict"
+    },
+    {
+      "source": "office",
+      "field": "regionref",
+      "target": "region",
+      "cardinality": "many-to-one",
+      "required": true,
+      "onDelete": "restrict"
+    },
+    {
+      "source": "shift",
+      "field": "officeref",
+      "target": "office",
+      "cardinality": "many-to-one",
+      "required": true,
+      "onDelete": "restrict"
+    },
+    {
+      "source": "unit",
+      "field": "regionref",
+      "target": "region",
+      "cardinality": "many-to-one",
+      "required": true,
+      "onDelete": "restrict"
+    },
+    {
+      "source": "zone",
+      "field": "regionref",
+      "target": "region",
+      "cardinality": "many-to-one",
+      "required": true,
+      "onDelete": "restrict"
+    },
+    {
+      "source": "team",
+      "field": "unitref",
+      "target": "unit",
+      "cardinality": "many-to-one",
+      "required": true,
+      "onDelete": "restrict"
+    }
+  ]
+}

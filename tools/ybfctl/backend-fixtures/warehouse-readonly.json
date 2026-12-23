@@ -1,0 +1,16 @@
+{
+  "schema": "ybf.generator/v1",
+  "name": "warehouse-readonly",
+  "module": "example.com/yuya/warehouse-readonly",
+  "application": {"schema":"ybf.application/v1","profile":"postgres","enable":[]},
+  "tenantIsolation": true,
+  "maxConnections": 1,
+  "resources": [{
+    "name": "warehouse",
+    "fields": [
+      {"name":"code","type":"string","required":true,"minLength":1,"maxLength":20,"unique":true},
+      {"name":"capacity","type":"integer","required":true,"minimum":0,"maximum":1000000}
+    ],
+    "operations": {"list":"warehouse.list","get":"warehouse.get"}
+  }]
+}

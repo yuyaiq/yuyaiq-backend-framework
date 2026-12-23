@@ -1,0 +1,18 @@
+{
+  "schema": "ybf.generator/v1",
+  "contract": "resource-crud/1",
+  "name": "product-eac",
+  "module": "example.com/yuya/product-eac",
+  "application": {"schema":"ybf.application/v1","profile":"postgres","enable":[]},
+  "tenantIsolation": true,
+  "maxConnections": 2,
+  "resources": [{
+    "name": "product",
+    "fields": [
+      {"name":"sku","type":"string","required":true,"minLength":3,"maxLength":12,"unique":true},
+      {"name":"stock","type":"integer","required":true,"minimum":-5,"maximum":200},
+      {"name":"available","type":"boolean","required":true}
+    ],
+    "operations": {"list":"product.list","get":"product.get","create":"product.create","update":"product.update","delete":"product.delete"}
+  }]
+}

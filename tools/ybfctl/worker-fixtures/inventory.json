@@ -1,0 +1,10 @@
+{
+  "schema": "ybf.worker.generator/v1",
+  "name": "inventory-worker",
+  "module": "example.com/worker-lab/inventory",
+  "application": {"schema": "ybf.application/v1", "profile": "worker-standalone", "enable": ["otel-jobs"]},
+  "tenantIsolation": true,
+  "maxConnections": 4,
+  "concurrency": 2,
+  "jobs": [{"kind": "inventory.snapshot", "version": 2, "mode": "local"}]
+}

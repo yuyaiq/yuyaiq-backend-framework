@@ -1,0 +1,109 @@
+{
+  "schema": "ybf.generator/v1",
+  "contract": "multi-resource-crud/1",
+  "name": "multi-inventory",
+  "module": "example.com/yuya/multi-inventory",
+  "application": {
+    "schema": "ybf.application/v1",
+    "profile": "postgres",
+    "enable": []
+  },
+  "tenantIsolation": true,
+  "maxConnections": 4,
+  "resources": [
+    {
+      "name": "product",
+      "fields": [
+        {
+          "name": "sku",
+          "type": "string",
+          "required": true,
+          "minLength": 3,
+          "maxLength": 12,
+          "unique": true
+        },
+        {
+          "name": "stock",
+          "type": "integer",
+          "required": true,
+          "minimum": -5,
+          "maximum": 200
+        },
+        {
+          "name": "available",
+          "type": "boolean",
+          "required": true
+        }
+      ],
+      "operations": {
+        "list": "product.list",
+        "get": "product.get",
+        "create": "product.create",
+        "update": "product.update",
+        "delete": "product.delete"
+      }
+    },
+    {
+      "name": "supplier",
+      "fields": [
+        {
+          "name": "ref",
+          "type": "string",
+          "required": true,
+          "minLength": 2,
+          "maxLength": 36
+        },
+        {
+          "name": "rating",
+          "type": "integer",
+          "required": true,
+          "minimum": 1,
+          "maximum": 5
+        },
+        {
+          "name": "contact",
+          "type": "string",
+          "required": true,
+          "maxLength": 70
+        },
+        {
+          "name": "preferred",
+          "type": "boolean",
+          "required": true
+        }
+      ],
+      "operations": {
+        "list": "supplier.list",
+        "get": "supplier.get",
+        "create": "supplier.create",
+        "update": "supplier.update",
+        "delete": "supplier.delete"
+      }
+    },
+    {
+      "name": "category",
+      "fields": [
+        {
+          "required": true,
+          "name": "rank",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12,
+          "unique": true
+        },
+        {
+          "required": true,
+          "name": "visible",
+          "type": "boolean"
+        }
+      ],
+      "operations": {
+        "list": "category.list",
+        "get": "category.get",
+        "create": "category.create",
+        "update": "category.update",
+        "delete": "category.delete"
+      }
+    }
+  ]
+}

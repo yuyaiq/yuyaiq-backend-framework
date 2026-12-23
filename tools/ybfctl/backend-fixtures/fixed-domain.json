@@ -1,0 +1,17 @@
+{
+  "schema": "ybf.generator/v1",
+  "name": "fixed-domain",
+  "module": "example.com/yuya/fixed-domain",
+  "application": {"schema":"ybf.application/v1","profile":"postgres","enable":[]},
+  "tenantIsolation": true,
+  "maxConnections": 1,
+  "resources": [{
+    "name": "warehouse",
+    "fields": [
+      {"name":"code","type":"string","required":true,"minLength":1,"maxLength":1,"unique":true},
+      {"name":"capacity","type":"integer","required":true,"minimum":1,"maximum":1,"unique":true},
+      {"name":"enabled","type":"boolean","required":true}
+    ],
+    "operations": {"list":"warehouse.list","get":"warehouse.get","create":"warehouse.create","update":"warehouse.update","delete":"warehouse.delete"}
+  }]
+}

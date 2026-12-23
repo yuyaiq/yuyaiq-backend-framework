@@ -1,0 +1,277 @@
+// Generated application composition. Put application rules in business.go.
+package app
+
+import (
+ "context"
+ "errors"
+ "log/slog"
+ "net/http"
+ "regexp"
+ "time"
+ {{if or .Observe .Spec.Connected}}"strings"{{end}}
+ {{if .Spec.Connected}}"net/url";"strconv"{{if or (not .Spec.Generic) .Searchable}};"unicode/utf8"{{end}}{{end}}
+
+ "github.com/jackc/pgx/v5"
+ "github.com/jackc/pgx/v5/pgconn"
+ "github.com/jackc/pgx/v5/pgxpool"
+ "github.com/ogen-go/ogen/ogenerrors"
+ "github.com/yuyaiq/yuyaiq-backend-framework/core/httpx"
+ {{if .Otel}}otelx "github.com/yuyaiq/yuyaiq-backend-framework/adapters/otel"{{end}}
+ {{if .Observe}}"github.com/yuyaiq/yuyaiq-backend-framework/core/observe"{{end}}
+ "github.com/yuyaiq/yuyaiq-backend-framework/core/postgres"
+ "github.com/yuyaiq/yuyaiq-backend-framework/core/tenant"
+
+ "{{.Module}}/internal/api"
+ "{{.Module}}/internal/db"
+)
+
+const MaxConnections int32 = {{.MaxConnections}}
+const bodyLimitBytes = {{.BodyLimit}}
+const tenantSetting = "uag.tenant_id"
+
+type Operation struct {
+ Action string
+ Resource string
+ ID int64
+ // A true Collection requires explicit authority for this entire tenant collection.
+ Collection bool
+}
+type Decision struct {
+ Allowed bool
+ Tenant tenant.Scope
+ AllCollectionResources bool
+}
+// Authority is the trusted resource decision port, not a PDP implementation.
+// It must validate the credential and make a fresh decision for this action,
+// tenant and exact resource ID (or for the entire tenant collection).
+type Authority func(context.Context, string, Operation)(Decision,error)
+type Options struct {
+ Authority Authority
+ Business BusinessHook
+ Logger *slog.Logger
+ {{if .Otel}}Telemetry *otelx.Telemetry{{end}}
+}
+
+var ErrDenied=errors.New("access denied")
+var ErrIdentity=errors.New("invalid identity")
+var ErrBusinessRule=errors.New("business rule rejected")
+var errAuthority=errors.New("authority unavailable")
+{{if .Spec.Connected -}}
+var errConnectedInput=errors.New("invalid connected query or ID")
+
+{{if .Spec.Multi -}}
+type resourceContract struct {
+ fields map[string]string
+ searchable bool
+ sortBound int
+}
+var multiContracts=map[string]resourceContract{
+ {{range .Spec.Resources}}{{quote .URL}}:{fields:map[string]string{
+ {{range .Fields}}{{quote .Name}}:{{quote .Type}},
+ {{end}}},searchable:{{.Searchable}},sortBound:{{.SortBound}}},
+ {{end}}
+}
+{{end -}}
+// Reject keys not in OpenAPI, duplicate values and ambiguous numeric encodings.
+func validConnectedRequest(r *http.Request{{if .Spec.Multi}}, contract resourceContract, item bool{{end}}) bool {
+ if len(r.URL.RawQuery)>1200 || r.URL.RawPath!="" {return false}
+ {{if .Spec.Multi}}if item{return r.URL.RawQuery==""}{{else}}if r.URL.Path!={{if .Spec.Generic}}{{range .Spec.Resources}}{{quote .URL}}{{end}}{{else}}"/warehouse"{{end}} {return r.URL.RawQuery==""}{{end}}
+ q,err:=url.ParseQuery(r.URL.RawQuery)
+ if err!=nil {return false}
+ for k,v:=range q {
+  if len(v)!=1 {return false}
+  switch k {
+  case "offset","limit":
+   n,e:=strconv.ParseInt(v[0],10,32)
+   if e!=nil || strconv.FormatInt(n,10)!=v[0] || n<0 || k=="offset"&&n>10000 || k=="limit"&&(n<1||n>50) {return false}
+  {{if or (not .Spec.Generic) .Searchable -}}
+  case "search":
+{{if .Spec.Multi}}   if !contract.searchable{return false}
+{{end}}   if !utf8.ValidString(v[0]) || utf8.RuneCountInString(v[0])<1 || utf8.RuneCountInString(v[0])>80 || strings.ContainsRune(v[0],0) {return false}
+  {{end -}}
+  case "sort":
+   {{if .Spec.Multi}}if len(v[0])>contract.sortBound{return false}
+   {{else if .Spec.Generic}}if len(v[0])>{{range .Spec.Resources}}{{.SortBound}}{{end}}{return false}
+   {{end}}if _,ok:=splitConnectedSort(v[0]{{if .Spec.Multi}}, contract{{end}});!ok {return false}
+  default:return false
+  }
+ }
+ return len(q["offset"])==1&&len(q["limit"])==1
+}
+func splitConnectedSort(raw string{{if .Spec.Multi}}, contract resourceContract{{end}}) ([4]string,bool){
+ var keys [4]string
+ if raw=="" {return keys,false}
+ parts:=strings.Split(raw,",")
+ if len(parts)>len(keys){return keys,false}
+ seen:=map[string]bool{}
+ for i,p:=range parts {
+  field,dir,ok:=strings.Cut(p,":")
+  if !ok || seen[field] || (dir!="asc"&&dir!="desc") {return keys,false}
+  {{if .Spec.Multi}}if _,ok:=contract.fields[field];!ok{return keys,false}{{else}}switch field {case {{if .Spec.Generic}}{{range .Spec.Resources}}{{range $i,$f:=.Fields}}{{if $i}},{{end}}{{quote $f.Name}}{{end}}{{end}}{{else}}"code","description","capacity","enabled"{{end}}:default:return keys,false}{{end}}
+  seen[field]=true
+  keys[i]=p
+ }
+ return keys,true
+}
+{{end -}}
+var credentialShape=regexp.MustCompile(`^[A-Za-z0-9._~+/=-]+$`)
+type credentialKey struct{}
+type applicationAPI struct { pool *pgxpool.Pool; options Options }
+
+func (a *applicationAPI) HandleCredential(ctx context.Context,_ api.OperationName,t api.Credential)(context.Context,error){
+ if len(t.Token)==0||len(t.Token)>8192||!credentialShape.MatchString(t.Token){return ctx,ErrIdentity}
+ return context.WithValue(ctx,credentialKey{},t.Token),nil
+}
+
+func classify(err error)(int,string){
+ switch{
+ {{if .Spec.Connected}}case errors.Is(err,errConnectedInput):return 400,"invalid-input"
+ {{end -}}
+ case errors.Is(err,ErrDenied):return 403,"denied"
+ case errors.Is(err,ErrIdentity),errors.Is(err,ogenerrors.ErrSecurityRequirementIsNotSatisfied):return 401,"invalid-identity"
+ case errors.Is(err,errAuthority):return 503,"authority-unavailable"
+ case errors.Is(err,ErrBusinessRule):return 422,"business-rule"
+ case errors.Is(err,pgx.ErrNoRows):return 404,"not-found"
+ }
+ var pg *pgconn.PgError
+ if errors.As(err,&pg){
+  switch pg.Code{
+  case "23505":return 409,"conflict"{{if .Spec.Relational}}
+  case "23503","23001":return 409,"reference-conflict"{{end}}
+  case "23514","23502","22021":return 400,"invalid-input"
+  }
+ }
+ return 503,"storage-unavailable"
+}
+func (a *applicationAPI) NewError(_ context.Context,err error)*api.FaultStatusCode{
+ code,kind:=classify(err)
+ return &api.FaultStatusCode{StatusCode:code,Response:api.Fault{Code:kind}}
+}
+{{if .Spec.Relational -}}
+func parseReference(raw string)(int64,error) {
+ id,err:=strconv.ParseInt(raw,10,64)
+ if err!=nil||id<1||id>9007199254740991||strconv.FormatInt(id,10)!=raw{return 0,errConnectedInput}
+ return id,nil
+}
+{{end -}}
+func (a *applicationAPI) do(ctx context.Context,op Operation,value any,f func(context.Context,*db.Queries,int64)error{{if .Spec.Relational}}, related ...Operation{{end}})error{
+ raw,ok:=ctx.Value(credentialKey{}).(string)
+ if !ok{return ErrIdentity}
+ d,err:=a.options.Authority(ctx,raw,op)
+ if err!=nil{
+  if errors.Is(err,ErrDenied)||errors.Is(err,ErrIdentity){return err}
+  return errAuthority
+ }
+ if ctx.Err()!=nil{return errAuthority}
+ if !d.Allowed||op.Collection&&!d.AllCollectionResources{return ErrDenied}
+ ctx=tenant.WithTrustedScope(ctx,d.Tenant)
+ scope,ok:=tenant.FromContext(ctx)
+ if !ok{return ErrIdentity}{{if .Spec.Relational}}
+ // Authorize all implications before database access, regardless of whether rows exist.
+ // Reuse the trusted port. An independently allowed decision for another scope is not sufficient.
+ for _,rel:=range related {
+  decision,e:=a.options.Authority(ctx,raw,rel)
+  if ctx.Err()!=nil{return errAuthority}
+  if e!=nil {
+   if errors.Is(e,ErrDenied)||errors.Is(e,ErrIdentity){return ErrDenied}
+   return errAuthority
+  }
+  target,valid:=tenant.FromContext(tenant.WithTrustedScope(ctx,decision.Tenant))
+  if !valid||!decision.Allowed||rel.Collection&&!decision.AllCollectionResources||target.TenantID!=scope.TenantID||target.CallerID!=scope.CallerID{return ErrDenied}
+ }{{end}}
+ if a.options.Business!=nil {
+  if err:=a.options.Business(ctx,BusinessInput{Operation:op,Value:value});err!=nil{return ErrBusinessRule}
+ }
+ return (postgres.Transaction{CleanupTimeout:500*time.Millisecond}).Run(ctx,a.pool,func(ctx context.Context,tx pgx.Tx)error{
+  if err:=postgres.SetLocalTenant(ctx,tx,tenantSetting,scope.TenantID);err!=nil{return err}
+  return f(ctx,db.New(tx),scope.TenantID)
+ })
+}
+
+// New cannot serve requests without a trusted authority and a restricted role.
+func New(ctx context.Context,pool *pgxpool.Pool,o Options)(http.Handler,error){
+ if o.Authority==nil{return nil,errAuthority}
+ if pool==nil{return nil,errors.New("runtime pool required")}
+ var safe bool
+ if e:=pool.QueryRow(ctx,`SELECT NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication)
+  AND pg_has_role(session_user,'uag_runtime','USAGE')
+  AND NOT has_schema_privilege(session_user,'app','CREATE')
+  AND NOT EXISTS(
+   SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+   WHERE n.nspname='app' AND (pg_has_role(session_user,c.relowner,'MEMBER')
+    OR (c.relkind='r' AND left(c.relname,7)='entity_' AND NOT (c.relrowsecurity AND c.relforcerowsecurity))))
+  FROM pg_roles WHERE rolname=session_user`).Scan(&safe);e!=nil||!safe {
+  return nil,errors.New("runtime role or tenant policies not provisioned")
+ }
+ a:=&applicationAPI{pool:pool,options:o}
+ server,e:=api.NewServer(a,a,api.WithErrorHandler(func(_ context.Context,w http.ResponseWriter,_ *http.Request,e error){
+  n:=ogenerrors.ErrorCode(e);if n<400||n>499{n=500}
+  var tooLarge *http.MaxBytesError
+  if errors.As(e,&tooLarge){n=http.StatusRequestEntityTooLarge}
+  w.Header().Set("Content-Type","application/json")
+  w.WriteHeader(n)
+  _,_=w.Write([]byte("{\"code\":\"request-rejected\"}\n"))
+ }))
+ if e!=nil{return nil,errors.New("could not initialize HTTP contract")}
+ var h http.Handler=server
+ {{if .Observe}}
+ observation:=observe.HTTPConfig{Logger:o.Logger,Route:observationRoute,Routes:[]string{
+ {{range .Spec.Resources}}{{if or (.Has "get") (.Has "update") (.Has "delete")}}"{{.URL}}/{id}",{{end}}{{if or (.Has "list") (.Has "create")}}"{{.URL}}",{{end}}{{end}}
+ }}
+ {{if .Otel}}if o.Telemetry!=nil{observation.Start=o.Telemetry.Start}{{end}}
+ h=observe.HTTP(observation,h)
+ {{end}}
+ return httpx.RequestScope(3*time.Second,http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+  if len(r.Header.Values("Authorization"))>1 {
+   w.Header().Set("Content-Type","application/json")
+   w.WriteHeader(401)
+   _,_=w.Write([]byte("{\"code\":\"invalid-identity\"}\n"))
+   return
+  }
+  {{if .Spec.Multi -}}
+  segment,_,item:=strings.Cut(strings.TrimPrefix(r.URL.Path,"/"),"/")
+  contract,known:=multiContracts["/"+segment]
+  {{end -}}
+  {{if .Spec.Connected -}}
+  {{if .Spec.Multi}}if known && r.Method==http.MethodGet && !validConnectedRequest(r,contract,item) { {{else}}if r.Method==http.MethodGet && (r.URL.Path=={{if .Spec.Generic}}{{range .Spec.Resources}}{{quote .URL}}{{end}}{{else}}"/warehouse"{{end}} || strings.HasPrefix(r.URL.Path,{{if .Spec.Generic}}{{range .Spec.Resources}}{{quote (printf "%s/" .URL)}}{{end}}{{else}}"/warehouse/"{{end}})) && !validConnectedRequest(r) { {{end}}
+   w.Header().Set("Content-Type","application/json")
+   w.WriteHeader(400)
+   _,_=w.Write([]byte("{\"code\":\"invalid-input\"}\n"))
+   return
+  }
+  {{end -}}
+  if r.Body!=nil{r.Body=http.MaxBytesReader(w,r.Body,bodyLimitBytes)}
+  {{if .Spec.CRUD -}}
+  {{if .Spec.Multi}}if known && ((!item && r.Method==http.MethodPost) || (item && (r.Method==http.MethodPatch || r.Method==http.MethodDelete))) && !validResourceMutation(w,r,contract) {return}
+  {{else}}if (r.Method==http.MethodPost && r.URL.Path=={{if .Spec.Generic}}{{range .Spec.Resources}}{{quote .URL}}{{end}}{{else}}"/warehouse"{{end}} ||
+  (r.Method==http.MethodPatch || r.Method==http.MethodDelete) && strings.HasPrefix(r.URL.Path,{{if .Spec.Generic}}{{range .Spec.Resources}}{{quote (printf "%s/" .URL)}}{{end}}{{else}}"/warehouse/"{{end}})) && !valid{{if .Spec.Generic}}Resource{{else}}Warehouse{{end}}Mutation(w,r) {return}
+  {{end -}}  {{end -}}
+  h.ServeHTTP(w,r)
+ })),nil
+}
+{{if .Observe}}
+// observationRoute returns only generated constants, never data from the request.
+func observationRoute(r *http.Request) string {
+ base, part, item := strings.Cut(strings.TrimPrefix(r.URL.Path,"/"),"/")
+ if item && (part=="" || strings.Contains(part,"/")){return ""}
+ switch base{
+ {{range .Spec.Resources}}
+ case "{{.Name}}":
+  if item {
+   switch r.Method{
+   {{if .Has "get"}}case http.MethodGet:return "{{.URL}}/{id}"{{end}}
+   {{if .Has "update"}}case {{if $.Spec.CRUD}}http.MethodPatch{{else}}http.MethodPut{{end}}:return "{{.URL}}/{id}"{{end}}
+   {{if .Has "delete"}}case http.MethodDelete:return "{{.URL}}/{id}"{{end}}
+   }
+  }else{
+   switch r.Method{
+   {{if .Has "list"}}case http.MethodGet:return "{{.URL}}"{{end}}
+   {{if .Has "create"}}case http.MethodPost:return "{{.URL}}"{{end}}
+   }
+  }
+ {{end}}
+ }
+ return ""
+}
+{{end}}
+{{.Handlers}}

@@ -1,0 +1,30 @@
+{
+  "schema": "ybf.worker.generator/v1",
+  "name": "shipment-worker",
+  "module": "example.com/worker-lab/shipment",
+  "application": {
+    "schema": "ybf.application/v1",
+    "profile": "worker-standalone",
+    "enable": []
+  },
+  "tenantIsolation": true,
+  "maxConnections": 4,
+  "concurrency": 2,
+  "jobs": [
+    {
+      "kind": "stock-audit",
+      "version": 1,
+      "mode": "local"
+    },
+    {
+      "kind": "shipment-summary",
+      "version": 2,
+      "mode": "local"
+    },
+    {
+      "kind": "shipment-summary",
+      "version": 1,
+      "mode": "local"
+    }
+  ]
+}

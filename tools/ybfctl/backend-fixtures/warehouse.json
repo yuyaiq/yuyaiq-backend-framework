@@ -1,0 +1,18 @@
+{
+  "schema": "ybf.generator/v1",
+  "name": "warehouse-management",
+  "module": "example.com/yuya/warehouse-management",
+  "application": {"schema":"ybf.application/v1","profile":"postgres","enable":["observe"]},
+  "tenantIsolation": true,
+  "maxConnections": 2,
+  "resources": [{
+    "name": "warehouse",
+    "fields": [
+      {"name":"code","type":"string","required":true,"minLength":1,"maxLength":20,"unique":true},
+      {"name":"description","type":"string","required":false,"maxLength":256},
+      {"name":"capacity","type":"integer","required":true,"minimum":0,"maximum":1000000},
+      {"name":"enabled","type":"boolean","required":true}
+    ],
+    "operations": {"list":"warehouse.list","get":"warehouse.get","create":"warehouse.create","update":"warehouse.update","delete":"warehouse.delete"}
+  }]
+}

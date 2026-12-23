@@ -1,0 +1,289 @@
+package app
+
+import (
+ "bytes"
+ "context"
+ "encoding/hex"
+ "encoding/json"
+ "errors"
+ "fmt"
+ "io"
+ "net/http"
+ "net/http/httptest"
+ "os"
+ "slices"
+ "strconv"
+ "strings"
+ "sync"
+ "testing"
+ "time"
+
+ "github.com/jackc/pgx/v5"
+ "github.com/yuyaiq/yuyaiq-backend-framework/core/postgres"
+ "github.com/yuyaiq/yuyaiq-backend-framework/core/tenant"
+ "{{.Module}}/internal/api"
+ "{{.Module}}/migrations"
+)
+
+type labRelation struct{ field,target string }
+type labResource struct{ name,seed,domain string; payloads []string; refs []labRelation; incoming []string }
+var labResources=[]labResource{
+ {{range relationshipFixtureRows .Spec -}}
+ { {{quote .Resource.Name}},{{quote .SQL}},{{quote .Domain}},[]string{ {{range .Payloads}}{{quote .}},{{end}} },[]labRelation{
+ {{range .Outgoing -}}{ {{quote .Field}},{{quote .Target}} },{{end}}
+ }, []string{ {{range .Incoming}}{{quote .}},{{end}} }},
+ {{end -}}
+}
+
+func TestNoAuthority(t *testing.T) {
+ if _,err:=New(t.Context(),nil,Options{});err!=errAuthority {t.Fatal("missing authority did not fail closed")}
+}
+
+func relationBody(r labResource, id string, slot ...int) map[string]any {
+ i:=0; if len(slot)>0{i=slot[0]}
+ out:=map[string]any{}; if json.Unmarshal([]byte(r.payloads[i]),&out)!=nil {panic("generator fixture invalid")}
+ for _,ref:=range r.refs {out[ref.field]=id}
+ return out
+}
+func encoded(v any) []byte {b,e:=json.Marshal(v);if e!=nil {panic("lab fixture invalid")};return b}
+type labResponse struct { code int; data []byte }
+func (r labResponse) field(key string) string {
+ var o map[string]json.RawMessage
+ if json.Unmarshal(r.data,&o)!=nil{return ""}
+ var s string;_ = json.Unmarshal(o[key],&s);return s
+}
+func requireRelationResponse(t *testing.T,r labResponse,code int, fault string) {
+ t.Helper()
+ if r.code!=code||(fault!=""&&r.field("code")!=fault) { t.Fatalf("status=%d want=%d code=%q want=%q",r.code,code,r.field("code"),fault) }
+}
+
+func TestRelationalPostgresHTTP(t *testing.T) {
+ dsn:=os.Getenv("YBF_REL_TEST_ADMIN")
+ if dsn=="" { t.Skip("requires explicit isolated relational LAB") }
+ cfg,e:=pgx.ParseConfig(dsn)
+ if e!=nil||cfg.Host!="127.0.0.1"||cfg.User!="uag_test_admin"||cfg.Database!="postgres"||len(cfg.Fallbacks)!=0 { t.Fatal("LAB DSN rejected") }
+ pw,e:=hex.DecodeString(cfg.Password); if e!=nil||len(pw)!=24 {t.Fatal("LAB credential rejected")}
+ ctx,cancel:=context.WithTimeout(t.Context(),75*time.Second); defer cancel()
+ admin,e:=pgx.ConnectConfig(ctx,cfg);if e!=nil { t.Fatal("LAB connection failed") }; defer admin.Close(ctx)
+ var marker string
+ if admin.QueryRow(ctx,"SELECT current_setting('uag.lab',true)").Scan(&marker)!=nil||marker!="on" {t.Fatal("not a disposable LAB")}
+ as:=func(role string)string{return strings.Replace(dsn,"uag_test_admin:",role+":",1)}
+ readback:=os.Getenv("YBF_REL_PHASE")=="readback"
+ if !readback{
+  _,e=admin.Exec(ctx,`CREATE ROLE uag_runtime NOLOGIN;
+CREATE ROLE rel_migrator LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB;
+CREATE ROLE rel_api LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB;
+GRANT CREATE ON DATABASE postgres TO rel_migrator;
+GRANT CREATE ON SCHEMA public TO rel_migrator;
+GRANT uag_runtime TO rel_api;`)
+  if e!=nil {t.Fatal("LAB roles could not be provisioned")}
+  for _,role:=range []string{"rel_migrator","rel_api"}{
+   if _,e=admin.Exec(ctx,"ALTER ROLE "+pgx.Identifier{role}.Sanitize()+" PASSWORD '"+cfg.Password+"'");e!=nil {t.Fatal("LAB role configuration failed")}
+  }
+  if migrations.Up(ctx,as("rel_migrator"))!=nil||migrations.Down(ctx,as("rel_migrator"))!=nil {t.Fatal("Goose up/down failed")}
+  var removed bool
+  if admin.QueryRow(ctx,"SELECT to_regnamespace('app') IS NULL").Scan(&removed)!=nil||!removed {t.Fatal("Goose down did not remove application schema")}
+  if migrations.Up(ctx,as("rel_migrator"))!=nil {t.Fatal("Goose reapply failed")}
+  if _,e=admin.Exec(ctx,"INSERT INTO app.tenant_access VALUES ('rel_api',1),('rel_api',2),('rel_api',3),('rel_api',4),('rel_api',5)");e!=nil {t.Fatal("LAB tenant ACL setup failed")}
+  t.Log("GOOSE_UP_DOWN_REAPPLY_PASS")
+  for _,r:=range labResources {
+   seeds:=[][4]int64{ {1,100,100,0},{2,100,100,0},{5,200,200,0}}
+   if len(r.payloads)>1 {seeds=append(seeds,[4]int64{1,300,100,1})}
+   for _,seed:=range seeds {
+    if _,e=admin.Exec(ctx,r.seed,seed[0],seed[1],string(encoded(relationBody(r,strconv.FormatInt(seed[2],10),int(seed[3])))));e!=nil {t.Fatal("LAB seed failed: "+r.name)}
+   }
+  }
+ }
+ pool,e:=postgres.Open(ctx,as("rel_api"),MaxConnections);if e!=nil {t.Fatal("restricted role connection failed")};defer pool.Close()
+ var guard string
+ for _,r:=range labResources {if len(r.refs)>0 {guard=r.refs[0].target;break}}
+ var traceMu sync.Mutex
+ var trace,hookTrace []Operation
+ var exactRule func(context.Context,Operation,Decision)(Decision,error)
+ auth:=func(callCtx context.Context,credential string,op Operation)(Decision,error){
+  tid:=int64(1)
+  switch credential {
+  case "lab-a":
+  case "lab-b":tid=2
+  case "lab-exact":
+   traceMu.Lock();defer traceMu.Unlock()
+   trace=append(trace,op)
+   d:=Decision{Allowed:true,AllCollectionResources:true,Tenant:tenant.Scope{TenantID:3,CallerID:"rel-lab"}}
+   if exactRule!=nil{return exactRule(callCtx,op,d)}
+   return d,nil
+  case "lab-c":tid=3
+  case "lab-d":tid=4
+  case "lab-e":tid=5
+  case "lab-deny-target":if op.Resource==guard&&op.Action==guard+".get"{return Decision{},ErrDenied}
+  case "lab-cross-scope":if op.Resource==guard&&op.Action==guard+".get"{tid=2}
+  case "lab-deny-list":if op.Collection&&strings.HasSuffix(op.Action,".list"){return Decision{},ErrDenied}
+  case "lab-read-only":if !strings.HasSuffix(op.Action,".get")&&!strings.HasSuffix(op.Action,".list"){return Decision{},ErrDenied}
+  default:return Decision{},ErrIdentity
+  }
+  return Decision{Allowed:true,AllCollectionResources:true,Tenant:tenant.Scope{TenantID:tid,CallerID:"rel-lab"}},nil
+ }
+ hook:=func(ctx context.Context,b BusinessInput)error{
+  if _,ok:=tenant.FromContext(ctx);!ok {return ErrBusinessRule}
+  if ctx.Value(credentialKey{})=="lab-exact"{
+   traceMu.Lock();hookTrace=append(hookTrace,b.Operation);traceMu.Unlock()
+  }
+  switch v:=b.Value.(type){
+  {{range .Spec.Resources -}}
+  case api.{{.Go}}Create: if b.Operation.Resource!={{quote .Name}} || b.Operation.Action!={{quote (printf "%s.create" .Name)}} {return ErrBusinessRule}; _=v
+  case api.{{.Go}}Update: if b.Operation.Resource!={{quote .Name}} || b.Operation.Action!={{quote (printf "%s.update" .Name)}} {return ErrBusinessRule}; _=v
+  {{end -}}
+  case nil:
+  default:return ErrBusinessRule
+  }
+  return nil
+ }
+ h,e:=New(ctx,pool,Options{Authority:auth,Business:hook});if e!=nil {t.Fatal("application rejected LAB configuration")}
+ server:=httptest.NewServer(h);defer server.Close()
+ client:=server.Client();client.Timeout=7*time.Second
+ send:=func(method,path,credential string,payload []byte)labResponse{
+  req,err:=http.NewRequestWithContext(ctx,method,server.URL+path,bytes.NewReader(payload));if err!=nil{return labResponse{}}
+  req.Header.Set("Authorization","Bearer "+credential)
+  // This caller-controlled header never supplies or overrides tenant scope.
+  req.Header.Set("X-Tenant-ID","2")
+  if payload!=nil{req.Header.Set("Content-Type","application/json")}
+  res,err:=client.Do(req);if err!=nil{return labResponse{}}
+  defer res.Body.Close();b,err:=io.ReadAll(io.LimitReader(res.Body,1<<20));if err!=nil{return labResponse{}}
+  return labResponse{res.StatusCode,b}
+ }
+ byName:=map[string]labResource{}
+ for _,r:=range labResources{byName[r.name]=r}
+ if readback{
+  for _,r:=range labResources{
+   got:=send("GET","/"+r.name+"/100","lab-a",nil);requireRelationResponse(t,got,200,"")
+   for _,rel:=range r.refs{if got.field(rel.field)!="100"{t.Fatal("persisted relationship missing after restart")}}
+  }
+  t.Log("PERSISTENCE_HTTP_READBACK_PASS")
+  return
+ }
+ for _,r:=range labResources {
+  t.Run(r.name,func(t *testing.T){
+   path:="/"+r.name
+   requireRelationResponse(t,send("GET",path+"/100","lab-a",nil),200,"")
+   requireRelationResponse(t,send("GET",path+"/100","lab-b",nil),200,"")
+   requireRelationResponse(t,send("GET",path+"/200","lab-a",nil),404,"not-found")
+   requireRelationResponse(t,send("GET",path+"/200","lab-e",nil),200,"")
+   requireRelationResponse(t,send("POST",path,"lab-read-only",encoded(relationBody(r,"100"))),403,"denied")
+   requireRelationResponse(t,send("POST",path,"lab-a",[]byte(`{"tenant_id":2}`)),400,"invalid-input")
+   requireRelationResponse(t,send("GET",path+"?offset=0&limit=10&tenant=2","lab-a",nil),400,"invalid-input")
+   // Scoped seed remains for catalog/RESTRICT/readback. Full create and delete
+   // use the isolated lifecycle phase below, independent of domain size.
+   id:="100"
+   t.Logf("FIXTURE_DOMAIN resource=%s domain=%s distinct_sample_count=%d",r.name,r.domain,len(r.payloads))
+   get:=send("GET",path+"/"+id,"lab-a",nil);requireRelationResponse(t,get,200,"")
+   list:=send("GET",path+"?offset=0&limit=50","lab-a",nil);requireRelationResponse(t,list,200,"")
+   var page struct{Rows []map[string]any};if json.Unmarshal(list.data,&page)!=nil{t.Fatal("invalid list")}
+   for _,rel:=range r.refs{
+    if get.field(rel.field)!="100" || !slices.ContainsFunc(page.Rows,func(v map[string]any)bool{return v["id"]==id&&v[rel.field]=="100"}) {t.Fatal("GET/LIST lost reference")}
+    for _,bad:=range []any{nil,100,"0","001","9007199254740992"}{
+     requireRelationResponse(t,send("PATCH",path+"/"+id,"lab-a",encoded(map[string]any{rel.field:bad})),400,"invalid-input")
+    }
+    t.Run(rel.field+"-distinct-parent",func(t *testing.T){
+     if len(byName[rel.target].payloads)==1 {t.Skip("NOT_APPLICABLE: target has a singleton unique domain; same-ID PATCH and missing/foreign target rejection are verified separately")}
+     requireRelationResponse(t,send("PATCH",path+"/"+id,"lab-a",encoded(map[string]any{rel.field:"300"})),200,"")
+     got:=send("GET",path+"/"+id,"lab-a",nil)
+     if got.field(rel.field)!="300" {t.Fatal("PATCH did not change reference")}
+     var before,after map[string]any
+     if json.Unmarshal(get.data,&before)!=nil||json.Unmarshal(got.data,&after)!=nil{t.Fatal("invalid item")}
+     for key,value:=range before{
+      if key!=rel.field&&!bytes.Equal(encoded(value),encoded(after[key])){t.Fatal("PATCH changed omitted field: "+key)}
+     }
+    })
+    requireRelationResponse(t,send("PATCH",path+"/"+id,"lab-a",encoded(map[string]any{rel.field:"100"})),200,"")
+    missing:=send("PATCH",path+"/"+id,"lab-a",encoded(map[string]any{rel.field:"999"}))
+    cross:=send("PATCH",path+"/"+id,"lab-a",encoded(map[string]any{rel.field:"200"}))
+    requireRelationResponse(t,missing,409,"reference-conflict");requireRelationResponse(t,cross,409,"reference-conflict")
+    if !bytes.Equal(missing.data,cross.data){t.Fatal("error distinguished cross-tenant reference")}
+    if rel.target==guard {
+     for _,credential:=range []string{"lab-deny-target","lab-cross-scope"} {
+      for _,target:=range []string{"100","999","200"}{
+       body:=relationBody(r,"100");body[rel.field]=target
+       got:=send("POST",path,credential,encoded(body))
+       requireRelationResponse(t,got,403,"denied")
+      }
+     }
+    }
+   }
+   if len(r.refs)>0 {
+    body:=relationBody(r,"100")
+    names:=make([]string,0,len(body));for key:=range body{names=append(names,key)}; slices.Sort(names)
+    for _,key:=range names {value:=body[key]
+     if slices.ContainsFunc(r.refs,func(ref labRelation)bool{return ref.field==key}) {continue}
+     patched:=send("PATCH",path+"/"+id,"lab-a",encoded(map[string]any{key:value}))
+     requireRelationResponse(t,patched,200,"")
+     for _,rel:=range r.refs{if patched.field(rel.field)!="100"{t.Fatal("scalar-only PATCH lost reference")}}
+     break
+    }
+   }
+   requireRelationResponse(t,send("PATCH",path+"/"+id,"lab-a",[]byte(`{}`)),400,"invalid-input")
+  })
+ }
+ for _,r:=range labResources {
+  for _,rel:=range r.refs {
+   child,parent:="/"+r.name,"/"+rel.target
+   t.Run(r.name+"-"+rel.field+"-integrity",func(t *testing.T){
+    var count int
+    if admin.QueryRow(ctx,`SELECT count(*) FROM pg_constraint c WHERE c.contype='f' AND c.confdeltype='r' AND c.conrelid=($1)::regclass AND c.confrelid=($2)::regclass AND pg_get_constraintdef(c.oid) LIKE $3`,
+     "app.entity_"+r.name,"app.entity_"+rel.target,"FOREIGN KEY (tenant_id, f_"+rel.field+") REFERENCES %(tenant_id, id) ON DELETE RESTRICT").Scan(&count)!=nil||count!=1 {t.Fatal("composite FK missing")}
+    if admin.QueryRow(ctx,`SELECT count(*) FROM pg_indexes WHERE schemaname='app' AND tablename=$1 AND indexname=$2 AND indexdef LIKE $3`,
+     "entity_"+r.name,"ix_"+r.name+"_"+rel.field,"% (tenant_id, f_"+rel.field+")").Scan(&count)!=nil||count!=1 {t.Fatal("physical relationship index missing")}
+    requireRelationResponse(t,send("DELETE",parent+"/100","lab-a",nil),409,"reference-conflict")
+    requireRelationResponse(t,send("DELETE",parent+"/100","lab-deny-list",nil),403,"denied")
+    requireRelationResponse(t,send("DELETE",parent+"/999","lab-deny-list",nil),403,"denied")
+    requireRelationResponse(t,send("GET",child+"/100","lab-a",nil),200,"")
+    requireRelationResponse(t,send("GET",parent+"/100","lab-a",nil),200,"")
+   })
+  }
+ }
+ // The SQL verification runs as the restricted login through trusted scope,
+ // not the bootstrap administrative role used for fixtures/catalog evidence.
+ t.Run("restricted-sql",func(t *testing.T){
+  tx,e:=pool.Begin(ctx);if e!=nil{t.Fatal("restricted tx failed")};defer tx.Rollback(ctx)
+  for _,r:=range labResources{
+   table:=pgx.Identifier{"app","entity_"+r.name}.Sanitize()
+   var visible int
+   if tx.QueryRow(ctx,"SELECT count(*) FROM "+table).Scan(&visible)!=nil||visible!=0 {t.Fatal("RLS visible without scope")}
+  }
+  if postgres.SetLocalTenant(tenant.WithTrustedScope(ctx,tenant.Scope{TenantID:1,CallerID:"sql-test"}),tx,tenantSetting,1)!=nil {t.Fatal("trusted SQL scope failed")}
+  for _,r:=range labResources{
+   table:=pgx.Identifier{"app","entity_"+r.name}.Sanitize()
+   var own,foreign int
+   if tx.QueryRow(ctx,"SELECT count(*) FILTER (WHERE tenant_id=1), count(*) FILTER (WHERE tenant_id<>1) FROM "+table).Scan(&own,&foreign)!=nil||own==0||foreign!=0 {t.Fatal("restricted SQL did not see exactly its own tenant scope")}
+  }
+ })
+ {{template "relationalR1Phases" .}}
+ for _,r:=range labResources {
+  for _,ref:=range r.refs{
+   ch:=pgx.Identifier{"app","entity_"+r.name}.Sanitize()
+   par:=pgx.Identifier{"app","entity_"+ref.target}.Sanitize()
+   col:=pgx.Identifier{"f_"+ref.field}.Sanitize()
+   var n int
+   q:=fmt.Sprintf("SELECT count(*) FROM %s c LEFT JOIN %s p ON p.tenant_id=c.tenant_id AND p.id=c.%s WHERE p.id IS NULL",ch,par,col)
+   if admin.QueryRow(ctx,q).Scan(&n)!=nil||n!=0{t.Fatal("orphan check failed")}
+  }
+ }
+ t.Log("CATALOG_FK_INDEX_RLS_HTTP_AND_NO_ORPHANS_PASS")
+ for _,r:=range []labResource{parentSpec,child}{
+  path:="/"+r.name
+  reads:=make([]time.Duration,100)
+  for i:=range reads{
+   start:=time.Now();requireRelationResponse(t,send("GET",path+"/100","lab-a",nil),200,"");reads[i]=time.Since(start)
+  }
+  slices.Sort(reads)
+  t.Logf("HTTP_GET_BENCH resource=%s n=%d p50_us=%d p95_us=%d warm_serial_loopback=true",r.name,len(reads),reads[49].Microseconds(),reads[94].Microseconds())
+  ids:=ancestorsOf(t,r,"lab-c")
+  writes:=make([]time.Duration,50)
+  for i:=range writes{
+   start:=time.Now();id:=create(t,r,"lab-c",ids,0);writes[i]=time.Since(start)
+   requireRelationResponse(t,send("DELETE",path+"/"+id,"lab-c",nil),204,"")
+  }
+  remove(t,"lab-c",ids)
+  slices.Sort(writes)
+  t.Logf("HTTP_POST_BENCH resource=%s outbound=%d n=%d p50_us=%d p95_us=%d warm_serial_loopback=true",r.name,len(r.refs),len(writes),writes[24].Microseconds(),writes[47].Microseconds())
+ }
+
+}

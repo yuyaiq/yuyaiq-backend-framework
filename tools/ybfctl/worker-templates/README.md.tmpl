@@ -1,0 +1,43 @@
+# {{.Spec.Name}} · standalone durable Worker
+
+This generated Go application has no listener and no UAG runtime. Implement the
+application-owned files under `internal/jobs/`; without both a validator and
+transactional callback the executable refuses startup. The generated registry
+owns Kind, Version and Mode; extension files can set only Validate and Local.
+Change identities in the specification, then generate a new application. Callback work must use
+only its supplied transaction, respect cancellation and never do remote I/O.
+The business schema, RLS and grants for those callbacks are application-owned.
+
+## Build and provision
+
+Use Go 1.27.5, the private proxy from the plan and Go's normal public sum DB.
+Build outside the generator checkout with `GOWORK=off go build -mod=readonly ./cmd/worker`.
+No SQL or release credential is part of the generated tree.
+
+A separate database administrator can inspect `go run ./cmd/schema`, then apply
+its native Up SQL as a controlled migration once, transactionally, with error
+stop enabled. The Worker does not apply migrations. Provision a separate,
+non-owner, NOINHERIT, NOSUPERUSER, NOBYPASSRLS login with schema USAGE and
+EXECUTE for `allowed`, `take_job`, `lock_job`, `complete_job` and `fail_job` only.
+Give the workload an explicit `work` grant for each selected tenant recorded
+in `ybf_jobs.access`, plus the specific business privileges. Keep enqueue,
+inspect and recovery on separate logins; provision tenant quotas as admin.
+Do not grant internal-role membership or direct job-table writes to Workers.
+See the native specification for the SQL signatures and provisioning rules.
+
+Set `YBF_DATABASE_URL` from a trusted runtime secret, `YBF_WORKER_ID` from
+workload configuration and `YBF_WORKER_TENANT` from trusted configuration.
+PostgreSQL checks SESSION_USER and the actual grant; configuration is not an
+authority. The OTel profile additionally requires `YBF_OTLP_ENDPOINT`, an HTTPS
+origin (literal local HTTP only for a lab). This configures an outbound
+telemetry client and does not open an application server.
+
+{{.QueueCompatibility}}
+
+Application extension files are not safe to regenerate over in place.
+The manifest excludes its own bytes and the destination must not exist.
+
+
+El candidato corporativo usa un kit local verificado, no versiones remotas.
+Compile con un proxy de archivos que incluya los requisitos públicos ya
+verificados, sin reenvío de módulos privados a proxies públicos.

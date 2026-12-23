@@ -1,0 +1,40 @@
+{
+  "openapi": "3.1.2",
+  "info": {"title": "Shipment summaries", "version": "1.0.0"},
+  "security": [{"authority": []}],
+  "paths": {
+    "/shipment-summaries": {
+      "post": {
+        "operationId": "requestShipmentSummary",
+        "parameters": [{"name":"Idempotency-Key","in":"header","required":true,"schema":{"$ref":"#/components/schemas/id"}}],
+        "requestBody": {"required":true,"content":{"application/json":{"schema":{
+          "type":"object","additionalProperties":false,"required":["destination","deadline"],
+          "properties":{"destination":{"type":"string","pattern":"^[A-Z]{2}$"},"deadline":{"type":"string","format":"date-time"}}
+        }}}},
+        "responses": {
+          "202":{"description":"Durably accepted or identical replay","headers":{"Location":{"required":true,"schema":{"type":"string"}}}},
+          "400":{"description":"Invalid request"},"403":{"description":"Denied"},"409":{"description":"Idempotency conflict"},"415":{"description":"Expected application/json"},"503":{"description":"Authority or storage unavailable"}
+        }
+      }
+    },
+    "/shipment-summaries/{id}": {
+      "get": {
+        "operationId": "readShipmentSummary",
+        "parameters": [{"name":"id","in":"path","required":true,"schema":{"$ref":"#/components/schemas/id"}}],
+        "responses": {
+          "200":{"description":"Visible state and committed result","content":{"application/json":{"schema":{
+            "type":"object","additionalProperties":false,"required":["state"],"properties":{
+              "state":{"type":"string","enum":["queued","running","succeeded","dead","uncertain","cancelled","resolved"]},
+              "parcels":{"type":"integer","minimum":0}
+            }
+          }}}},
+          "400":{"description":"Invalid identifier"},"403":{"description":"Denied"},"404":{"description":"No matching job in the authorized tenant"},"503":{"description":"Authority or storage unavailable"}
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes":{"authority":{"type":"http","scheme":"bearer"}},
+    "schemas":{"id":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"}}
+  }
+}

@@ -1,0 +1,10 @@
+version: "2"
+sql:
+  - engine: postgresql
+    schema: migrations
+    queries: queries.sql
+    gen:
+      go:
+        package: catalogsql
+        out: internal/catalogsql
+        sql_package: pgx/v5

@@ -1,0 +1,132 @@
+{{- $name := "Warehouse" -}}{{if .Spec.Generic}}{{$name = "Resource"}}{{end -}}
+// Generated strict request framing for {{.Spec.Contract}}.
+package app
+
+import (
+ "bytes"
+ "encoding/json"
+ "errors"
+ "io"
+ "net/http"
+ "strconv"
+ "unicode/utf8"
+)
+
+// validate{{$name}}Body rejects duplicates and malformed Unicode before the
+// generated OpenAPI decoder applies the DTO's requiredness and field bounds.
+// JSON decoders may replace malformed UTF-8 or unmatched surrogate escapes;
+// PostgreSQL and the connected frontend require the original scalar values.
+func validate{{$name}}Body(raw []byte{{if .Spec.Multi}}, contract resourceContract{{if .Spec.Relational}}, partial bool{{end}}{{end}}) bool {
+ if !utf8.Valid(raw) || !json.Valid(raw) || !valid{{$name}}Escapes(raw) {return false}
+ d:=json.NewDecoder(bytes.NewReader(raw))
+ d.UseNumber()
+ opening,err:=d.Token()
+ if err!=nil || opening!=json.Delim('{'){return false}
+ seen:=make(map[string]bool,{{if .Spec.Multi}}len(contract.fields){{else if .Spec.Generic}}{{range .Spec.Resources}}{{len .Fields}}{{end}}{{else}}4{{end}})
+ for d.More(){
+  token,err:=d.Token()
+  key,ok:=token.(string)
+  if err!=nil || !ok || seen[key] {return false}
+  seen[key]=true
+  value,err:=d.Token()
+  if err!=nil{return false}
+  // Require a primitive of the expected kind. In particular null is never
+  // equivalent to zero, false, or an empty string.
+  switch {{if .Spec.Multi}}contract.fields[key]{{else}}key{{end}} {
+  {{if .Spec.Multi -}}
+  case "string":
+   if _,ok:=value.(string);!ok{return false}{{if .Spec.Relational}}
+  case "reference":
+   raw,ok:=value.(string)
+   if !ok{return false}
+   if _,e:=parseReference(raw);e!=nil{return false}{{end}}
+  case "boolean":
+   if _,ok:=value.(bool);!ok{return false}
+  case "integer":
+   number,ok:=value.(json.Number)
+   if !ok{return false}
+   if _,err=strconv.ParseInt(string(number),10,64);err!=nil{return false}
+  {{else if .Spec.Generic -}}
+  {{range .Spec.Resources}}{{range .Fields}}
+  case {{quote .Name}}:
+   {{if eq .Type "string"}}if _,ok:=value.(string);!ok{return false}
+   {{else if eq .Type "boolean"}}if _,ok:=value.(bool);!ok{return false}
+   {{else}}number,ok:=value.(json.Number)
+   if !ok{return false}
+   if _,err=strconv.ParseInt(string(number),10,64);err!=nil{return false}
+   {{end -}}
+  {{end}}{{end -}}
+  {{else -}}
+  case "code","description":
+   if _,ok=value.(string);!ok{return false}
+  case "capacity":
+   number,ok:=value.(json.Number)
+   if !ok{return false}
+   if _,err=strconv.ParseInt(string(number),10,64);err!=nil{return false}
+  case "enabled":
+   if _,ok=value.(bool);!ok{return false}
+  {{end -}}
+  default:return false
+  }
+ }
+ {{if .Spec.Multi -}}
+ return len(seen)==len(contract.fields){{if .Spec.Relational}} || partial && len(seen)>0{{end}}
+ {{else if .Spec.Generic -}}
+ return len(seen)=={{range .Spec.Resources}}{{len .Fields}}{{end}}
+ {{else -}}
+ return len(seen)==4
+ {{end -}}
+}
+
+// JSON grammar and UTF-8 are already validated. Every backslash is inside a
+// string; consume complete escapes so escaped backslashes aren't misread.
+func valid{{$name}}Escapes(raw []byte) bool {
+ for i:=0;i<len(raw);i++ {
+  if raw[i]!='\\'{continue}
+  i++
+  if raw[i]!='u'{continue}
+  unit,_:=strconv.ParseUint(string(raw[i+1:i+5]),16,16)
+  i+=4
+  switch {
+  case unit==0,unit>=0xDC00 && unit<=0xDFFF:
+   return false
+  case unit>=0xD800 && unit<=0xDBFF:
+   if i+6>=len(raw)||raw[i+1]!='\\'||raw[i+2]!='u'{return false}
+   low,err:=strconv.ParseUint(string(raw[i+3:i+7]),16,16)
+   if err!=nil||low<0xDC00||low>0xDFFF{return false}
+   i+=6
+  }
+ }
+ return true
+}
+
+func valid{{$name}}Mutation(w http.ResponseWriter,r *http.Request{{if .Spec.Multi}}, contract resourceContract{{end}}) bool {
+ if r.URL.RawQuery!="" || r.URL.RawPath!="" {
+  reject{{$name}}Mutation(w,http.StatusBadRequest)
+  return false
+ }
+ if r.Method==http.MethodDelete {return true}
+ if r.Body==nil{
+  reject{{$name}}Mutation(w,http.StatusBadRequest)
+  return false
+ }
+ body,err:=io.ReadAll(r.Body)
+ r.Body.Close()
+ if err!=nil {
+  var limit *http.MaxBytesError
+  if errors.As(err,&limit){reject{{$name}}Mutation(w,http.StatusRequestEntityTooLarge)}else{reject{{$name}}Mutation(w,http.StatusBadRequest)}
+  return false
+ }
+ if !validate{{$name}}Body(body{{if .Spec.Multi}},contract{{if .Spec.Relational}},r.Method==http.MethodPatch{{end}}{{end}}) {
+  reject{{$name}}Mutation(w,http.StatusBadRequest)
+  return false
+ }
+ r.Body=io.NopCloser(bytes.NewReader(body))
+ return true
+}
+
+func reject{{$name}}Mutation(w http.ResponseWriter,status int){
+ w.Header().Set("Content-Type","application/json")
+ w.WriteHeader(status)
+ _,_=io.WriteString(w,"{\"code\":\"invalid-input\"}\n")
+}

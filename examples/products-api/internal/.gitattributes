@@ -1,0 +1,2 @@
+api/*.go text eol=lf
+catalogsql/*.go text eol=lf

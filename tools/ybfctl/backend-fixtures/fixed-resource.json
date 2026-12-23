@@ -1,0 +1,34 @@
+{
+  "schema": "ybf.generator/v1",
+  "contract": "resource-crud/1",
+  "name": "fixed-eac",
+  "module": "example.com/yuya/fixed-eac",
+  "application": {
+    "schema": "ybf.application/v1",
+    "profile": "postgres",
+    "enable": []
+  },
+  "tenantIsolation": true,
+  "maxConnections": 2,
+  "resources": [
+    {
+      "name": "fixed",
+      "fields": [
+        {
+          "name": "level",
+          "type": "integer",
+          "required": true,
+          "minimum": 7,
+          "maximum": 7
+        }
+      ],
+      "operations": {
+        "list": "fixed.list",
+        "get": "fixed.get",
+        "create": "fixed.create",
+        "update": "fixed.update",
+        "delete": "fixed.delete"
+      }
+    }
+  ]
+}

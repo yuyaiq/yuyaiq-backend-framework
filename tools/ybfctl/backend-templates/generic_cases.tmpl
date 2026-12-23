@@ -1,0 +1,140 @@
+{{define "genericCases" -}}
+{{with .Resource -}}
+t.Run("connected-resource",func(t *testing.T){
+ clear()
+ lower,upper:={{resourceLower . | quote}},{{resourceUpper . | quote}}
+ before:=state()
+ denied("POST",path,lower)
+ for _,auth:=range []string{"fixture-bound","fixture-narrow","fixture-readonly"}{
+  want(t,"POST",path,auth,lower,403)
+ }
+ for _,tc:=range []struct{name,field,edit string}{
+ {{range resourceCases .}} { {{quote .Name}},{{quote .Field}},{{quote .Raw}} },
+ {{end -}}
+ }{
+  t.Run("create-"+tc.name,func(t *testing.T){want(t,"POST",path,"fixture-a",editResourceBody(t,lower,tc.field,tc.edit),400)})
+ }
+ duplicate:="{"+strconv.Quote({{quote (index .Fields 0).Name}})+":"+string(resourceMap(t,lower)[{{quote (index .Fields 0).Name}}])+","+lower[1:]
+ want(t,"POST",path,"fixture-a",duplicate,400)
+ if state()!=before{t.Fatal("rejected POST changed storage")}
+ // Test that authorization and validation did not allocate any ID.
+ var called bool
+ if e:=admin.QueryRow(ctx,`SELECT is_called FROM app.entity_{{.Name}}_id_seq`).Scan(&called);e!=nil||called{t.Fatal("rejected POST allocated an identity")}
+ created:=want(t,"POST",path,"fixture-a",lower,201)
+ first:=resourceID(t,created)
+ assertResourceBody(t,created,lower,first)
+ id,_:=strconv.ParseInt(first,10,64)
+ item:=path+"/"+first
+ assertResourceBody(t,want(t,"GET",item,"fixture-a","",200),lower,first)
+ if count(1,id)!=1||count(2,id)!=0{t.Fatal("CREATE persisted outside the authorized tenant")}
+ foreign:=resourceID(t,want(t,"POST",path,"fixture-b",lower,201))
+ foreignID,_:=strconv.ParseInt(foreign,10,64)
+ if count(2,foreignID)!=1||count(1,foreignID)!=0{t.Fatal("foreign fixture escaped its tenant")}
+ foreignPath:=path+"/"+foreign
+ want(t,"GET",foreignPath,"fixture-a","",404)
+ want(t,"PATCH",foreignPath,"fixture-a",upper,404)
+ want(t,"DELETE",foreignPath,"fixture-a","",404)
+ for _,bad:=range []string{"0","-1","01","+1","1e0","9007199254740992"}{
+  want(t,"GET",path+"/"+bad,"fixture-a","",400)
+  want(t,"PATCH",path+"/"+bad,"fixture-a",upper,400)
+  want(t,"DELETE",path+"/"+bad,"fixture-a","",400)
+ }
+ want(t,"GET",path+"/9007199254740991","fixture-a","",404)
+ for _,q:=range []string{"?offset=0","?offset=10001&limit=1","?offset=0&limit=51","?offset=0&limit=1&sort=id:asc","?offset=0&limit=1&sort={{.SortProbe}}:asc,{{.SortProbe}}:desc","?offset=0&limit=1&limit=2","?offset=0&limit=1&search="}{
+  want(t,"GET",path+q,"fixture-a","",400)
+ }
+ denied("PATCH",item,upper)
+ want(t,"PATCH",item,"fixture-readonly",upper,403)
+ want(t,"PATCH",path+"/99","fixture-a",upper,422)
+ {{if .HasUnique -}}
+ want(t,"POST",path,"fixture-a",lower,409)
+ {{end -}}
+ want(t,"PUT",item,"fixture-a",upper,405)
+ before=state()
+ for _,tc:=range []struct{name,field,edit string}{
+ {{range resourceCases .}} { {{quote .Name}},{{quote .Field}},{{quote .Raw}} },
+ {{end -}}
+ }{
+  t.Run("patch-"+tc.name,func(t *testing.T){want(t,"PATCH",item,"fixture-a",editResourceBody(t,lower,tc.field,tc.edit),400)})
+ }
+ want(t,"PATCH",item,"fixture-a",duplicate,400)
+ if state()!=before{t.Fatal("invalid DTO changed storage")}
+ version:=func()string{
+  t.Helper()
+  var x string
+  if e:=admin.QueryRow(ctx,`SELECT xmin::text FROM {{.SQL}} WHERE tenant_id=1 AND id=$1`,id).Scan(&x);e!=nil{t.Fatal("could not read stored revision")}
+  return x
+ }
+ x:=version()
+ assertResourceBody(t,want(t,"PATCH",item,"fixture-a",upper,200),upper,first)
+ if version()==x{t.Fatal("successful PATCH did not write an MVCC revision")}
+ assertResourceBody(t,want(t,"GET",item,"fixture-a","",200),upper,first)
+ assertResourceBody(t,want(t,"GET",foreignPath,"fixture-b","",200),lower,foreign)
+ // The physical row is checked independently of the handler and wire codec.
+ var stored []byte
+ if e:=admin.QueryRow(ctx,`SELECT to_jsonb(r) - 'tenant_id' - 'id' FROM {{.SQL}} r WHERE tenant_id=1 AND id=$1`,id).Scan(&stored);e!=nil{t.Fatal("updated row not durable")}
+ dbFields:=resourceMap(t,string(stored))
+ wantFields:=resourceMap(t,upper)
+ if len(dbFields)!=len(wantFields){t.Fatal("persisted field count differs")}
+ for field,value:=range wantFields{if string(dbFields["f_"+field])!=string(value){t.Fatalf("persisted field %s differs",field)}}
+ t.Log("PATCH: stored DTO and MVCC revision verified without requiring a business-value change")
+
+ page:=func(auth,q string,more bool,ids ...string){
+  t.Helper()
+  text:=want(t,"GET",path+"?offset="+q,auth,"",200)
+  var envelope struct {Rows []json.RawMessage; HasMore *bool}
+  if json.Unmarshal([]byte(text),&envelope)!=nil||envelope.Rows==nil||envelope.HasMore==nil||*envelope.HasMore!=more||len(envelope.Rows)!=len(ids)||len(resourceMap(t,text))!=2{t.Fatalf("unexpected page: %s",text)}
+  for i,id:=range ids{if resourceID(t,string(envelope.Rows[i]))!=id{t.Fatalf("unexpected page order: %s",text)}}
+ }
+ page("fixture-a","0&limit=1",false,first)
+ page("fixture-a","1&limit=1",false)
+ page("fixture-b","0&limit=1",false,foreign)
+ {{if .Searchable -}}
+ page("fixture-a","0&limit=1&search=%C3%A9",false,first)
+ page("fixture-a","0&limit=1&search=%25_",false)
+ {{else -}}
+ want(t,"GET",path+"?offset=0&limit=1&search=a","fixture-a","",400)
+ {{end -}}
+ {{if .CanCreateTwo -}}
+ second:=resourceID(t,want(t,"POST",path,"fixture-a",lower,201))
+ if second==first||second==foreign{t.Fatal("allocator repeated an ID")}
+ page("fixture-a","0&limit=1",true,first)
+ page("fixture-a","1&limit=1",false,second)
+ {{if .SortProbeDistinct -}}
+ page("fixture-a","0&limit=2&sort={{.SortProbe}}:asc",false,second,first)
+ page("fixture-a","0&limit=2&sort={{.SortProbe}}:desc",false,first,second)
+ {{else -}}
+ page("fixture-a","0&limit=2&sort={{.SortProbe}}:desc",false,first,second)
+ {{end -}}
+ denied("DELETE",path+"/"+second,"")
+ want(t,"DELETE",path+"/"+second,"fixture-readonly","",403)
+ if b:=want(t,"DELETE",path+"/"+second,"fixture-a","",204);b!=""{t.Fatal("DELETE 204 must be empty")}
+ want(t,"DELETE",path+"/"+second,"fixture-a","",404)
+ want(t,"GET",path+"/"+second,"fixture-a","",404)
+ {{end -}}
+ if b:=want(t,"DELETE",foreignPath,"fixture-b","",204);b!=""{t.Fatal("DELETE 204 must be empty")}
+ want(t,"GET",foreignPath,"fixture-b","",404)
+ if count(2,foreignID)!=0||count(1,id)!=1{t.Fatal("DELETE did not stay within the authorized tenant")}
+ // Stop the original server and pool before reading from a fresh
+ // backend process on the same disposable database.
+ {{if not $.Multi -}}
+ server.Close()
+ db.Close()
+ {{end -}}
+ cmd:=exec.CommandContext(ctx,os.Args[0],"-test.run=^$")
+ cmd.Env=append(os.Environ(),"YBF_EAC_RESTART_URL="+roleURL("uag_api"))
+ output,e:=cmd.StdoutPipe();if e!=nil{t.Fatal(e)}
+ if e=cmd.Start();e!=nil{t.Fatal(e)}
+ defer func(){_=cmd.Process.Kill();_=cmd.Wait()}()
+ scan:=bufio.NewScanner(output)
+ if !scan.Scan()||!strings.HasPrefix(scan.Text(),"http://127.0.0.1:"){t.Fatal("restart probe did not start")}
+ req,e:=http.NewRequestWithContext(ctx,"GET",scan.Text()+item,nil);if e!=nil{t.Fatal(e)}
+ req.Header.Set("Authorization","Bearer fixture-a")
+ reply,e:=client.Do(req);if e!=nil{t.Fatal(e)};defer reply.Body.Close()
+ if reply.StatusCode!=200{t.Fatalf("read after process restart: %d",reply.StatusCode)}
+ body,e:=io.ReadAll(reply.Body);if e!=nil{t.Fatal(e)}
+ assertResourceBody(t,string(body),upper,first)
+ t.Log("durable DTO recovered from PostgreSQL in a distinct backend process")
+})
+{{end}}
+{{end}}

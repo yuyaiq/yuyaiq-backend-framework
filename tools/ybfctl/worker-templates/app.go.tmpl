@@ -1,0 +1,90 @@
+package app
+
+import (
+ "context"
+ "errors"
+ "regexp"
+ "strconv"
+ "time"
+
+ "github.com/jackc/pgx/v5/pgxpool"
+ "github.com/yuyaiq/yuyaiq-backend-framework/core/postgresjobs"
+ "github.com/yuyaiq/yuyaiq-backend-framework/core/tenant"
+)
+
+type Config struct { Database, Endpoint string; Scope tenant.Scope }
+
+var workerID=regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`)
+const (
+ databaseTimeout=750*time.Millisecond
+ workTimeout=5*time.Second
+ lease=8*time.Second // Work plus twice databaseTimeout fits this budget.
+ drainBudget=7*time.Second
+ signalBudget=3*time.Second
+)
+func Environment(lookup func(string)(string,bool))Config {
+ get:=func(k string)string{v,_:=lookup(k);return v}
+ id,_:=strconv.ParseInt(get("YBF_WORKER_TENANT"),10,64)
+ return Config{Database:get("YBF_DATABASE_URL"),Endpoint:get("YBF_OTLP_ENDPOINT"),Scope:tenant.Scope{TenantID:id,CallerID:get("YBF_WORKER_ID")}}
+}
+
+func checkLogin(ctx context.Context, db *pgxpool.Pool, scope tenant.Scope)error {
+ tx,e:=db.Begin(ctx);if e!=nil{return errors.New("database startup transaction failed")}
+ // Rollback is also bounded if startup context has already been cancelled.
+ defer func(){c,cancel:=context.WithTimeout(context.Background(),databaseTimeout);defer cancel();_=tx.Rollback(c)}()
+ var restricted bool
+ e=tx.QueryRow(ctx,`SELECT current_user = session_user AND NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication)
+   AND NOT pg_has_role(session_user,'ybf_jobs_internal','MEMBER')
+   AND NOT pg_has_role(session_user,c.relowner,'MEMBER')
+   AND NOT has_any_column_privilege(session_user,c.oid,'UPDATE')
+   FROM pg_roles CROSS JOIN pg_class c
+   WHERE rolname=session_user AND c.oid='ybf_jobs.job'::regclass`).Scan(&restricted)
+ if e!=nil||!restricted{return errors.New("restricted Worker database login required")}
+ if _,e=tx.Exec(ctx,"SELECT set_config('ybf.job_tenant',$1,true)",strconv.FormatInt(scope.TenantID,10));e!=nil{return errors.New("worker tenant check failed")}
+ var work,broad bool
+ e=tx.QueryRow(ctx,`SELECT ybf_jobs.allowed($1,ARRAY['work']),ybf_jobs.allowed($1,ARRAY['enqueue','recover'])`,scope.TenantID).Scan(&work,&broad)
+ if e!=nil||!work||broad{return errors.New("worker tenant requires a work-only database grant")}
+ return nil
+}
+
+func Run(ctx context.Context,cfg Config,defs []postgresjobs.Definition)error {
+ if cfg.Scope.TenantID<1||!workerID.MatchString(cfg.Scope.CallerID)||cfg.Database==""||len(cfg.Database)>8192{return errors.New("invalid Worker environment")}
+ if len(defs)==0{return errors.New("worker job implementation required")}
+ for _,d:=range defs{if d.Mode!=postgresjobs.Local||d.Local==nil||d.Validate==nil||d.Remote!=nil{return errors.New("worker job implementation required")}}
+ config,e:=pgxpool.ParseConfig(cfg.Database)
+ if e!=nil{return errors.New("invalid database configuration")}
+ config.MaxConns={{.Spec.MaxConnections}}
+ config.MinConns=0
+ config.MinIdleConns=0
+ config.ConnConfig.ConnectTimeout=databaseTimeout
+ // Do not inherit per-connection application hooks from a caller.
+ startup,cancel:=context.WithTimeout(ctx,3*time.Second)
+ defer cancel()
+ db,e:=pgxpool.NewWithConfig(startup,config)
+ if e!=nil{return errors.New("database pool creation failed")}
+ if e=checkLogin(startup,db,cfg.Scope);e!=nil{db.Close();return e}
+ observe,flush,e:=telemetry(startup,cfg)
+ if e!=nil{db.Close();return e}
+ closeIdle:=func()error{
+  cleanup,stop:=context.WithTimeout(context.Background(),signalBudget);defer stop()
+  err:=flush(cleanup)
+  db.Close()
+  if err!=nil{return errors.New("telemetry shutdown failed")}
+  return nil
+ }
+ store,e:=postgresjobs.New(db,databaseTimeout,defs...)
+ if e!=nil{_=closeIdle();return errors.New("could not register Worker definitions")}
+ rt,e:=store.Start(ctx,postgresjobs.Config{Scope:cfg.Scope,Workers:{{.Spec.Concurrency}},
+  Poll:25*time.Millisecond,WorkTimeout:workTimeout,Lease:lease,MinBackoff:50*time.Millisecond,MaxBackoff:time.Second,Observe:observe})
+ cancel()
+ if e!=nil{_=closeIdle();return errors.New("worker startup denied or unavailable")}
+ <-ctx.Done()
+ drain,stop:=context.WithTimeout(context.Background(),drainBudget)
+ defer stop()
+ if e=rt.Shutdown(drain);e!=nil{
+  // The CLI exits non-zero. Do not flush a still-producing observer or close
+  // a pool still owned by workers. Unfinished leases recover natively.
+  return errors.New("worker did not drain within shutdown budget")
+ }
+ return closeIdle()
+}

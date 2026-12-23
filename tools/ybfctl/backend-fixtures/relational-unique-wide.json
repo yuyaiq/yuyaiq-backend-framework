@@ -1,0 +1,80 @@
+{
+  "schema": "ybf.generator/v1",
+  "contract": "relational-resource-crud/1",
+  "name": "relational-unique-wide",
+  "module": "example.com/yuya/relational-unique-wide",
+  "application": {
+    "schema": "ybf.application/v1",
+    "profile": "postgres",
+    "enable": []
+  },
+  "tenantIsolation": true,
+  "maxConnections": 8,
+  "resources": [
+    {
+      "name": "appointment",
+      "fields": [
+        {
+          "name": "title",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 24,
+          "unique": true
+        },
+        {
+          "name": "active",
+          "type": "boolean",
+          "required": true
+        },
+        {
+          "name": "serviceref",
+          "type": "reference",
+          "required": true
+        }
+      ],
+      "operations": {
+        "list": "appointment.list",
+        "get": "appointment.get",
+        "create": "appointment.create",
+        "update": "appointment.update",
+        "delete": "appointment.delete"
+      }
+    },
+    {
+      "name": "service",
+      "fields": [
+        {
+          "name": "title",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 24,
+          "unique": true
+        },
+        {
+          "name": "active",
+          "type": "boolean",
+          "required": true
+        }
+      ],
+      "operations": {
+        "list": "service.list",
+        "get": "service.get",
+        "create": "service.create",
+        "update": "service.update",
+        "delete": "service.delete"
+      }
+    }
+  ],
+  "relationships": [
+    {
+      "source": "appointment",
+      "field": "serviceref",
+      "target": "service",
+      "cardinality": "many-to-one",
+      "required": true,
+      "onDelete": "restrict"
+    }
+  ]
+}

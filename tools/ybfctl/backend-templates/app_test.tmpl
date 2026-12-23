@@ -1,0 +1,592 @@
+package app
+
+import (
+ "context"
+ "encoding/hex"
+ "encoding/json"
+ "errors"
+ "fmt"
+ "io"
+ "net/http"
+ "net/http/httptest"
+ "os"
+ {{if .Spec.Generic -}}
+ "bufio"
+ "net"
+ "os/exec"
+ {{end -}}
+ "runtime"
+ "slices"
+ "strconv"
+ "strings"
+ {{if .Spec.WarehouseCRUD -}}"sync"
+ {{end -}}
+ "testing"
+ "time"
+
+ "github.com/jackc/pgx/v5"
+ "github.com/yuyaiq/yuyaiq-backend-framework/core/postgres"
+ "github.com/yuyaiq/yuyaiq-backend-framework/core/tenant"
+ "{{.Module}}/migrations"
+ {{if .Spec.HasCreate}}"{{.Module}}/internal/api"{{end}}
+)
+
+func TestNoAuthority(t *testing.T){
+ if _,e:=New(context.Background(),nil,Options{});e!=errAuthority{t.Fatal("application wired without resource authority")}
+}
+
+{{if and .Spec.Multi .Observe -}}
+func TestResourceObservationRoutes(t *testing.T){
+ for _,path:=range []string{ {{range .Spec.Resources}}{{quote .URL}},{{end}} }{
+  for _,tc:=range []struct{method,path,want string}{
+   {"GET",path,path},{"POST",path,path},
+   {"GET",path+"/111",path+"/{id}"},{"PATCH",path+"/111",path+"/{id}"},{"DELETE",path+"/111",path+"/{id}"},
+   {"PUT",path+"/111",""},{"GET",path+"/111/more",""},
+  }{
+   if got:=observationRoute(httptest.NewRequest(tc.method,tc.path,nil));got!=tc.want{t.Errorf("route normalization: %s %s got %q want %q",tc.method,tc.path,got,tc.want)}
+  }
+ }
+}
+{{end -}}
+func linuxProcess() (ticks int64,rssKiB int64) {
+ // This is the whole Go test/server process, not PostgreSQL or an isolated binary.
+ if b,e:=os.ReadFile("/proc/self/stat");e==nil {
+  at:=strings.LastIndex(string(b),")")
+  if at>=0 {
+   f:=strings.Fields(string(b[at+1:]))
+   if len(f)>12{
+    user,_:=strconv.ParseInt(f[11],10,64)
+    system,_:=strconv.ParseInt(f[12],10,64)
+    ticks=user+system
+   }
+  }
+ }
+ if b,e:=os.ReadFile("/proc/self/status");e==nil {
+  for _,line:=range strings.Split(string(b),"\n"){
+   if strings.HasPrefix(line,"VmRSS:"){
+    v:=strings.Fields(line)
+    if len(v)>1{rssKiB,_=strconv.ParseInt(v[1],10,64)}
+   }
+  }
+ }
+ return
+}
+
+type labResponse struct { status int; body string }
+
+func TestIsolatedPostgreSQL(t *testing.T){
+ dsn:=os.Getenv("UAG_TEST_ADMIN")
+ if dsn==""{t.Skip("requires explicit UAG loopback lab")}
+ cfg,e:=pgx.ParseConfig(dsn)
+ if e!=nil||cfg.Host!="127.0.0.1"||cfg.User!="uag_test_admin"||cfg.Database!="postgres"{t.Fatal("not a lab DSN")}
+ pw,e:=hex.DecodeString(cfg.Password)
+ if e!=nil||len(pw)!=24{t.Fatal("not a lab credential")}
+ ctx,cancel:=context.WithTimeout(context.Background(),25*time.Second);defer cancel()
+ admin,e:=pgx.ConnectConfig(ctx,cfg);if e!=nil{t.Fatal("lab connect failed")};defer admin.Close(ctx)
+ var marker string
+ if e=admin.QueryRow(ctx,`SELECT current_setting('uag.lab',true)`).Scan(&marker);e!=nil||marker!="on"{t.Fatal("not a disposable UAG instance")}
+ sql:=`CREATE ROLE uag_runtime NOLOGIN;
+ CREATE ROLE uag_migrator LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB;
+ CREATE ROLE uag_api LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB;
+ CREATE ROLE uag_single LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB;
+ GRANT CREATE ON DATABASE postgres TO uag_migrator;
+ GRANT CREATE ON SCHEMA public TO uag_migrator;
+ GRANT uag_runtime TO uag_api,uag_single;`
+ if _,e=admin.Exec(ctx,sql);e!=nil{t.Fatal("could not provision restricted lab roles")}
+ for _,role:=range []string{"uag_migrator","uag_api","uag_single"}{
+  // Role names are constants and the lab password was validated as hexadecimal.
+  if _,e=admin.Exec(ctx,"ALTER ROLE "+pgx.Identifier{role}.Sanitize()+" PASSWORD '"+cfg.Password+"'");e!=nil{t.Fatal("could not provision lab role")}
+ }
+ roleURL:=func(role string)string{return strings.Replace(dsn,"uag_test_admin:",role+":",1)}
+ if e=migrations.Up(ctx,roleURL("uag_migrator"));e!=nil{t.Fatal(e)}
+ if _,e=admin.Exec(ctx,`INSERT INTO app.tenant_access VALUES ('uag_api',1),('uag_api',2),('uag_single',1)`);e!=nil{t.Fatal(e)}
+ db,e:=postgres.Open(ctx,roleURL("uag_api"),{{if .Spec.WarehouseCRUD}}2{{else if .Spec.Multi}}{{.MaxConnections}}{{else}}1{{end}});if e!=nil{t.Fatal("runtime login failed")}
+ defer db.Close()
+ if _,e=New(ctx,db,Options{});e!=errAuthority{t.Fatal("nil authority accepted")}
+ authority:=func(_ context.Context,credential string,op Operation)(Decision,error){
+  d:=Decision{Allowed:true,AllCollectionResources:true,Tenant:tenant.Scope{CallerID:"lab",TenantID:1}}
+  switch credential {
+  case "fixture-a": // tenant one
+  case "fixture-bound":if op.ID!=1{return Decision{},ErrDenied}
+  case "fixture-b": d.Tenant.TenantID=2
+  {{if .Spec.Generic -}}
+  {{if .Spec.Multi -}}
+  case "fixture-readonly":if op.Action!=op.Resource+".list" && op.Action!=op.Resource+".get"{return Decision{},ErrDenied}
+  case "fixture-first":if op.Resource!={{quote (index .Spec.Resources 0).Name}} || op.Action!=op.Resource+".create"{return Decision{},ErrDenied}
+  {{else -}}
+  case "fixture-readonly":if op.Action!={{range .Spec.Resources}}{{quote (index .Operations "list")}}{{end}} && op.Action!={{range .Spec.Resources}}{{quote (index .Operations "get")}}{{end}}{return Decision{},ErrDenied}
+  {{end -}}
+  {{end -}}
+  {{if .Spec.WarehouseCRUD -}}
+  case "fixture-readonly":if op.Action!="warehouse.list" && op.Action!="warehouse.get"{return Decision{},ErrDenied}
+  {{end -}}
+  case "fixture-narrow":d.AllCollectionResources=false
+  case "fixture-deny":return Decision{},ErrDenied
+  case "fixture-unavailable":return Decision{},errors.New("private lab diagnostic")
+  case "fixture-bad-tenant":d.Tenant.TenantID=0
+  case "fixture-resource-denied":if op.ID==7{return Decision{},ErrDenied}
+  default:return Decision{},ErrIdentity
+  }
+  return d,nil
+ }
+ business:=func(ctx context.Context,in BusinessInput)error{
+  {{if .Spec.HasCreate}}scope{{else}}_{{end}},ok:=tenant.FromContext(ctx)
+  if !ok{return ErrBusinessRule}
+  {{if .Spec.HasCreate}}
+  switch v:=in.Value.(type){
+  {{range .Spec.Resources}}{{if .Has "create"}}
+  case api.{{.Go}}Create:
+   {{if $.Spec.Generic -}}
+   _=v
+   if in.Operation.ID!=0 || !in.Operation.Collection || in.Operation.Action!={{quote (index .Operations "create")}} || scope.CallerID!="lab"{{if $.Spec.Multi}} || in.Operation.Resource!={{quote .Name}}{{end}}{return ErrBusinessRule}
+   {{else if $.Spec.WarehouseCRUD -}}
+   if in.Operation.ID!=0 || !in.Operation.Collection || in.Operation.Action!="warehouse.create" || scope.CallerID!="lab" || v.Code=="reject-rule"{return ErrBusinessRule}
+   {{else -}}
+   if v.ID!=in.Operation.ID || scope.CallerID!="lab"{return ErrBusinessRule}
+   if v.ID==1 {
+    // These copies are mutable Go values; none is a persistence reference.
+    v.ID=7
+    in.Operation.ID=v.ID
+    scope.TenantID=2
+    scope.CallerID="untrusted"
+    if got,_:=tenant.FromContext(ctx);got==scope{return ErrBusinessRule}
+   }
+   {{end -}}
+  {{end}}
+  {{if $.Spec.Multi -}}
+  case api.{{.Go}}Update:
+   _=v
+   if in.Operation.Resource!={{quote .Name}} || in.Operation.Action!={{quote (index .Operations "update")}} || in.Operation.Collection || in.Operation.ID<1 || scope.CallerID!="lab"{return ErrBusinessRule}
+  {{end -}}
+  {{end}}
+  }
+  {{end}}
+  if in.Operation.ID==99{return ErrBusinessRule}
+  return nil
+ }
+ h,e:=New(ctx,db,Options{Authority:authority,Business:business});if e!=nil{t.Fatal(e)}
+ server:=httptest.NewServer(h);defer server.Close()
+ client:=server.Client();client.Timeout=2*time.Second
+ request:=func(t *testing.T,method,path,auth,body string)labResponse{
+  t.Helper()
+  r,e:=http.NewRequestWithContext(ctx,method,server.URL+path,strings.NewReader(body))
+  if e!=nil{t.Fatal(e)}
+  if auth!=""{r.Header.Set("Authorization","Bearer "+auth)}
+  r.Header.Set("X-Tenant-ID","2")
+  r.Header.Set("X-User-ID","spoof")
+  if body!=""{r.Header.Set("Content-Type","application/json")}
+  res,e:=client.Do(r);if e!=nil{t.Fatal(e)};defer res.Body.Close()
+  b,e:=io.ReadAll(res.Body);if e!=nil{t.Fatal(e)}
+  if res.Header.Get("Content-Type")=="application/json" && !json.Valid(b){t.Fatal("invalid JSON response")}
+  if strings.Contains(string(b),"private lab diagnostic"){t.Fatal("internal diagnostics leaked")}
+  return labResponse{res.StatusCode,string(b)}
+ }
+ want:=func(t *testing.T,method,path,auth,body string,status int)string{
+  t.Helper()
+  got:=request(t,method,path,auth,body)
+  if got.status!=status{t.Fatalf("%s %s (%s): got %d want %d: %s",method,path,auth,got.status,status,got.body)}
+  return got.body
+ }
+ {{if .Spec.WarehouseCRUD -}}
+ // Collect each HTTP result before using testing.Fatal; workers never
+ // terminate the test goroutine or share mutable assertions.
+ parallel:=func(t *testing.T,method,path,auth string,bodies []string,status int)[]string{
+  t.Helper()
+  type result struct{reply labResponse; err error}
+  results:=make([]result,len(bodies))
+  var wg sync.WaitGroup
+  for index,body:=range bodies {
+   wg.Go(func(){
+    r,e:=http.NewRequestWithContext(ctx,method,server.URL+path,strings.NewReader(body))
+    if e!=nil{results[index].err=e;return}
+    r.Header.Set("Authorization","Bearer "+auth)
+    r.Header.Set("Content-Type","application/json")
+    res,e:=client.Do(r)
+    if e!=nil{results[index].err=e;return}
+    defer res.Body.Close()
+    p,e:=io.ReadAll(res.Body)
+    results[index]=result{labResponse{res.StatusCode,string(p)},e}
+   })
+  }
+  wg.Wait()
+  out:=make([]string,len(results))
+  for i,got:=range results{
+   if got.err!=nil||got.reply.status!=status{t.Fatalf("parallel %s result %d: got status %d want %d; error %v",method,i,got.reply.status,status,got.err)}
+   out[i]=got.reply.body
+  }
+  return out
+ }
+ {{end -}}
+ var samples []time.Duration
+ var cpuTicks,rssKiB int64
+ {{range .Spec.Resources}}
+ t.Run({{quote .Name}},func(t *testing.T){
+  path:={{quote .URL}}
+  data:={{testPayload . 0 0 | quote}}
+  // Lab setup uses a separate admin connection. Consistent values and one
+  // row per tenant work even if a unique field has a singleton domain.
+  clear:=func(){
+   t.Helper()
+   if _,e:=admin.Exec(ctx,`DELETE FROM {{.SQL}}`);e!=nil{t.Fatal("fixture reset failed",e)}
+  }
+  seed:=func(other int64){
+   t.Helper();clear()
+   for _,row:=range [][2]int64{ {1,1},{2,other}}{
+    if _,e:=admin.Exec(ctx,{{testSeed . | quote}},row[0],row[1],data);e!=nil{t.Fatal("fixture insert failed",e)}
+   }
+  }
+  state:=func()string{
+   t.Helper()
+   var out string
+   if e:=admin.QueryRow(ctx,`SELECT COALESCE(jsonb_agg(to_jsonb(r) ORDER BY tenant_id,id),'[]')::text FROM {{.SQL}} r`).Scan(&out);e!=nil{t.Fatal(e)}
+   return out
+  }
+  count:=func(tenantID,id int64)int{
+   t.Helper();var n int
+   if e:=admin.QueryRow(ctx,`SELECT count(*) FROM {{.SQL}} WHERE tenant_id=$1 AND id=$2`,tenantID,id).Scan(&n);e!=nil{t.Fatal(e)}
+   return n
+  }
+  denied:=func(method,url,body string){
+   t.Helper()
+   before:=state()
+   for _,tc:=range []struct{auth string; status int}{
+    {"fixture-deny",403},{"fixture-unavailable",503},{"fixture-bad-tenant",401},{"fixture-invalid",401},{"",401},
+   }{want(t,method,url,tc.auth,body,tc.status)}
+   if state()!=before{t.Fatal("protected rejection changed database state")}
+  }
+  {{if lt (len .Operations) 5}}
+  undeclared:=func(method,url string){
+   t.Helper()
+   before:=state()
+   got:=request(t,method,url,"fixture-a","")
+   if got.status!=404 && got.status!=405{t.Fatalf("undeclared operation %s %s: %d",method,url,got.status)}
+   if state()!=before{t.Fatal("undeclared operation changed state")}
+  }
+  {{end}}
+  {{if not $.Spec.Generic -}}
+  // Each operation's setup is independent of whether CREATE is in the API.
+  {{if $.Spec.WarehouseCRUD -}}
+  clear()
+  sequenceState:=func()string{
+   t.Helper()
+   var state string
+   if e:=admin.QueryRow(ctx,`SELECT last_value::text||':'||is_called::text FROM app.entity_warehouse_id_seq`).Scan(&state);e!=nil{t.Fatal("could not read lab identity state")}
+   return state
+  }
+  initialIdentity:=sequenceState()
+  denied("POST",path,data)
+  for _,auth:=range []string{"fixture-bound","fixture-narrow","fixture-readonly"}{
+   want(t,"POST",path,auth,data,403)
+  }
+  want(t,"POST",path,"fixture-a",`{"code":"reject-rule","description":"synthetic","capacity":0,"enabled":false}`,422)
+  for _,invalid:=range []string{
+   `{"id":"1",`+data[1:],`{"tenant_id":2,`+data[1:],
+   `{"code":"duplicated",`+data[1:],`{"c\u006fde":"duplicate alias",`+data[1:],
+   `{"code":"a","description":"b","capacity":0}`,
+   `{"code":"a","description":"b","capacity":0,"enabled":null}`,
+   `{"code":"a","description":"b","capacity":100001,"enabled":false}`,
+   `{"code":"a","description":"b","capacity":0.5,"enabled":false}`,
+   `{"code":"\u0000","description":"b","capacity":0,"enabled":false}`,
+   `{"code":"\uD800","description":"b","capacity":0,"enabled":false}`,
+   `{"code":"\uDC00","description":"b","capacity":0,"enabled":false}`,
+   `{"code":"`+strings.Repeat("😀",66)+`","description":"b","capacity":0,"enabled":false}`,
+  } {want(t,"POST",path,"fixture-a",invalid,400)}
+  if state()!="[]" || sequenceState()!=initialIdentity{t.Fatal("rejected CREATE affected rows or consumed an identity")}
+  createdID:=func(t *testing.T,body string)int64 {
+   t.Helper()
+   var v struct{ID string}
+   if e:=json.Unmarshal([]byte(body),&v);e!=nil{t.Fatal("invalid creation response")}
+   id,e:=strconv.ParseInt(v.ID,10,64)
+   if e!=nil||id<1||id>9007199254740991||strconv.FormatInt(id,10)!=v.ID{t.Fatal("invalid assigned identity")}
+   return id
+  }
+  goodUnicode:=`{"code":"\uD83D\uDE00","description":"e\u0301","capacity":0,"enabled":false}`
+  first:=createdID(t,want(t,"POST",path,"fixture-a",goodUnicode,201))
+  if count(1,first)!=1||count(2,first)!=0{t.Fatal("created row escaped the authorized tenant")}
+  got:=want(t,"GET",path+"/"+strconv.FormatInt(first,10),"fixture-a","",200)
+  if !strings.Contains(got,"😀") || !strings.Contains(got,"é"){t.Fatal("Unicode scalar values were lost or normalized")}
+  second:=createdID(t,want(t,"POST",path,"fixture-b",data,201))
+  if count(2,second)!=1||count(1,second)!=0{t.Fatal("tenant B creation escaped its scope")}
+  payloads:=make([]string,20)
+  for i:=range payloads {payloads[i]=data}
+  seen:=map[int64]bool{first:true}
+  for _,body:=range parallel(t,"POST",path,"fixture-a",payloads,201){
+   id:=createdID(t,body)
+   if seen[id]||count(1,id)!=1||count(2,id)!=0{t.Fatal("concurrent create collision, lost row or tenant leak")}
+   seen[id]=true
+  }
+  if len(seen)!=21{t.Fatal("not all 20 concurrent creates succeeded")}
+  t.Log("CREATE: validation and authority precede identity allocation; 20 concurrent requests persisted distinct canonical IDs")
+  {{else if .Has "create"}}
+  clear()
+  a:={{testPayload . 1 0 | quote}}
+  denied("POST",path,a)
+  want(t,"POST",path,"fixture-bound",{{testPayload . 7 0 | quote}},403)
+  want(t,"POST",path,"fixture-a",{{testPayload . 99 0 | quote}},422)
+  want(t,"POST",path,"fixture-a",`{"id":0}`,400)
+  want(t,"POST",path,"fixture-a",`{"tenantId":2,`+a[1:],400)
+  if state()!="[]"{t.Fatal("create rejection had a side effect")}
+  var created struct{ID int64}
+  if e:=json.Unmarshal([]byte(want(t,"POST",path,"fixture-bound",a,201)),&created);e!=nil||created.ID!=1{t.Fatal("response ID differs from authorized ID")}
+  if count(1,1)!=1||count(1,7)!=0||count(2,1)!=0||count(2,7)!=0{t.Fatal("persisted CREATE escaped authorized ID or tenant")}
+  want(t,"POST",path,"fixture-a",a,409)
+  {{if .HasUnique}}
+  want(t,"POST",path,"fixture-a",{{testPayload . 8 0 | quote}},409)
+  {{end}}
+  want(t,"POST",path,"fixture-b",a,201)
+  if count(1,1)!=1||count(2,1)!=1{t.Fatal("same local identity was not scoped to tenant")}
+  t.Log("CREATE: decision allows ID 1, denies ID 7; hook receives copies; returned and persisted ID=1; no row with ID=7; tenant and uniqueness verified")
+  {{else}}undeclared("POST",path){{end}}
+
+  {{if .Has "get"}}
+  seed(1)
+  want(t,"GET",path+"/1","fixture-a","",200)
+  want(t,"GET",path+"/1","fixture-b","",200)
+  seed(7)
+  denied("GET",path+"/7","")
+  want(t,"GET",path+"/7","fixture-a","",404)
+  want(t,"GET",path+"/7","fixture-resource-denied","",403)
+  want(t,"GET",path+"/7","fixture-b","",200)
+  t.Log("GET: same local ID and values accepted in both tenants; exclusive foreign row is invisible")
+  {{else}}undeclared("GET",path+"/1"){{end}}
+
+  {{if .Has "list"}}
+  seed(7)
+  {{if $.Spec.Connected -}}
+  list:=path+"?limit=1&offset=0"
+  denied("GET",list,"")
+  want(t,"GET",list,"fixture-narrow","",403)
+  want(t,"GET",path+"?limit=51&offset=0","fixture-a","",400)
+  assertPage:=func(offset,auth,id string,more bool){
+   t.Helper()
+   var page struct{Rows []struct{ID string}; HasMore *bool}
+   body:=want(t,"GET",path+"?limit=1&offset="+offset,auth,"",200)
+   if e:=json.Unmarshal([]byte(body),&page);e!=nil||page.Rows==nil||page.HasMore==nil||*page.HasMore!=more{
+    t.Fatalf("collection page %s offset=%s: expected hasMore=%t, got %s",auth,offset,more,body)
+   }
+   if (id==""&&len(page.Rows)!=0)||(id!=""&&(len(page.Rows)!=1||page.Rows[0].ID!=id)){
+    t.Fatalf("collection page %s offset=%s: expected ID %q, got %s",auth,offset,id,body)
+   }
+   t.Logf("LIST %s offset=%s limit=1 ID=%q hasMore=%t",auth,offset,id,*page.HasMore)
+  }
+  // seed(7) inserts exactly one row per tenant.
+  assertPage("0","fixture-a","1",false)
+  assertPage("0","fixture-b","7",false)
+  assertPage("0","fixture-a","1",false)
+  assertPage("1","fixture-a","",false)
+
+  // The connected Warehouse profile has no unique payload fields.
+  // Only tenant B receives another row; tenant A must not see it.
+  if _,e:=admin.Exec(ctx,{{testSeed . | quote}},int64(2),int64(8),data);e!=nil{
+   t.Fatal("continuation fixture insert failed",e)
+  }
+  assertPage("0","fixture-b","7",true)
+  assertPage("1","fixture-b","8",false)
+  assertPage("2","fixture-b","",false)
+  assertPage("0","fixture-a","1",false)
+  assertPage("1","fixture-a","",false)
+  {{else -}}
+  list:=path+"?limit=1&after=0"
+  denied("GET",list,"")
+  want(t,"GET",list,"fixture-narrow","",403)
+  want(t,"GET",path+"?limit=101&after=0","fixture-a","",400)
+  for _,tc:=range []struct{auth string; id int64}{ {"fixture-a",1},{"fixture-b",7},{"fixture-a",1}}{
+   var rows []struct{ID int64}
+   if e:=json.Unmarshal([]byte(want(t,"GET",list,tc.auth,"",200)),&rows);e!=nil||len(rows)!=1||rows[0].ID!=tc.id{t.Fatal("collection scope incorrect")}
+  }
+  if got:=want(t,"GET",path+"?limit=1&after=1","fixture-a","",200);strings.TrimSpace(got)!="[]"{t.Fatal("cursor exposed foreign row")}
+  {{end -}}
+  if os.Getenv("UAG_HTTP_SAMPLE")=="1" {
+   before,_:=linuxProcess()
+   for range 100 {
+    start:=time.Now();want(t,"GET",list,"fixture-b","",200);samples=append(samples,time.Since(start))
+   }
+   after,rss:=linuxProcess();cpuTicks+=after-before;rssKiB=rss
+  }
+  {{else}}undeclared("GET",path+"?limit=1&after=0"){{end}}
+
+  {{if .Has "update"}}
+  {
+  seed(7)
+  {{if $.Spec.WarehouseCRUD -}}
+  method:="PATCH"
+  denied(method,path+"/1",data)
+  for _,invalid:=range []string{"0","-1","01","+1","1e0","9007199254740992"}{want(t,method,path+"/"+invalid,"fixture-a",data,400)}
+  want(t,method,path+"/1","fixture-readonly",data,403)
+  want(t,method,path+"/1","fixture-a",`{"id":"2",`+data[1:],400)
+  want(t,method,path+"/1","fixture-a",`{"code":"incomplete"}`,400)
+  want(t,method,path+"/99","fixture-a",data,422)
+  if got:=request(t,"PUT",path+"/1","fixture-a",data);got.status!=404&&got.status!=405{t.Fatal("connected update accepted PUT")}
+  {{else -}}
+  denied("PUT",path+"/1",data)
+  {{end -}}
+  before:=state()
+  {{if $.Spec.WarehouseCRUD}}want(t,method,path+"/7","fixture-a",data,404){{else}}want(t,"PUT",path+"/7","fixture-a",data,404){{end}}
+  if state()!=before{t.Fatal("cross-tenant UPDATE modified data")}
+  seed(1)
+  version:=func(tenantID int64)string{
+   t.Helper(); var v string
+   if e:=admin.QueryRow(ctx,`SELECT xmin::text FROM {{.SQL}} WHERE tenant_id=$1 AND id=1`,tenantID).Scan(&v);e!=nil{t.Fatal(e)}
+   return v
+  }
+  x,y:=version(1),version(2)
+  {{if $.Spec.WarehouseCRUD -}}
+  var updated struct{ID string}
+  if e:=json.Unmarshal([]byte(want(t,method,path+"/1","fixture-bound",data,200)),&updated);e!=nil||updated.ID!="1"{t.Fatal("incorrect UPDATE identity")}
+  original:=version(2)
+  payloads:=[]string{
+   `{"code":"first","description":"left","capacity":0,"enabled":false}`,
+   `{"code":"second","description":"right","capacity":100000,"enabled":true}`,
+  }
+  replies:=parallel(t,method,path+"/1","fixture-bound",payloads,200)
+  for i,body:=range replies{
+   var got struct {ID,Code,Description string; Capacity int; Enabled bool}
+   var expected struct {ID,Code,Description string; Capacity int; Enabled bool}
+   expected.ID="1"
+   if json.Unmarshal([]byte(payloads[i]),&expected)!=nil||json.Unmarshal([]byte(body),&got)!=nil||got!=expected{t.Fatal("concurrent PATCH response mixed DTOs or identity")}
+  }
+  var actual struct {Code,Description string; Capacity int; Enabled bool}
+  if e:=admin.QueryRow(ctx,`SELECT f_code,f_description,f_capacity,f_enabled FROM {{.SQL}} WHERE tenant_id=1 AND id=1`).Scan(&actual.Code,&actual.Description,&actual.Capacity,&actual.Enabled);e!=nil{t.Fatal(e)}
+  var possible []bool
+  for _,payload:=range payloads {
+   expected:=actual
+   if e:=json.Unmarshal([]byte(payload),&expected);e!=nil{t.Fatal(e)}
+   possible=append(possible,actual==expected)
+  }
+  if !slices.Contains(possible,true)||version(2)!=original{t.Fatal("concurrent update was not a complete authorized DTO")}
+  t.Log("PATCH: concurrent updates persisted one complete DTO; tenant B unchanged")
+  {{else -}}
+  var updated struct{ID int64}
+  if e:=json.Unmarshal([]byte(want(t,"PUT",path+"/1","fixture-bound",data,200)),&updated);e!=nil||updated.ID!=1{t.Fatal("incorrect UPDATE identity")}
+  {{end -}}
+  if version(1)==x||version(2)!=y||count(1,7)!=0{t.Fatal("UPDATE did not affect exactly the authorized tenant and local identity")}
+  {{if $.Spec.WarehouseCRUD -}}
+  var idUpdate,tenantUpdate,idInsert bool
+  if e:=db.QueryRow(ctx,`SELECT has_column_privilege('app.entity_warehouse','id','UPDATE'),
+   has_column_privilege('app.entity_warehouse','tenant_id','UPDATE'),
+   has_column_privilege('app.entity_warehouse','id','INSERT')`).Scan(&idUpdate,&tenantUpdate,&idInsert);
+   e!=nil||idUpdate||tenantUpdate||idInsert{t.Fatal("runtime role has excessive identity privileges")}
+  {{end -}}
+  tx,e:=db.Begin(ctx);if e!=nil{t.Fatal(e)}
+  defer tx.Rollback(ctx)
+  if _,e=tx.Exec(ctx,`SELECT set_config('uag.tenant_id','1',true)`);e!=nil{t.Fatal(e)}
+  {{if or $.Spec.WarehouseCRUD $.Spec.Generic -}}
+  if _,e=tx.Exec(ctx,`UPDATE {{.SQL}} SET id=11 WHERE id=1`);e==nil{t.Fatal("runtime role was allowed to change ID")}
+  {{else -}}
+  if _,e=tx.Exec(ctx,`UPDATE {{.SQL}} SET id=11 WHERE id=1`);e!=nil{t.Fatal(e)}
+  {{end -}}
+  if e=tx.Rollback(ctx);e!=nil||count(1,11)!=0||count(1,1)!=1{t.Fatal("rollback did not preserve prior ID")}
+  t.Log("UPDATE: authorized route ID preserved; tenant 1 row version changed; tenant 2 row unchanged; rollback verified")
+  }
+  {{else}}undeclared("PUT",path+"/1"){{end}}
+
+  {{if .Has "delete"}}
+  {
+  seed(7)
+  denied("DELETE",path+"/1","")
+  {{if $.Spec.WarehouseCRUD -}}
+  want(t,"DELETE",path+"/1","fixture-readonly","",403)
+  want(t,"DELETE",path+"/01","fixture-a","",400)
+  {{end -}}
+  before:=state()
+  want(t,"DELETE",path+"/7","fixture-a","",404)
+  if state()!=before{t.Fatal("cross-tenant DELETE modified data")}
+  seed(1)
+  {{if $.Spec.WarehouseCRUD -}}
+  if body:=want(t,"DELETE",path+"/1","fixture-bound","",204);body!=""{t.Fatal("204 carried a body")}
+  want(t,"GET",path+"/1","fixture-a","",404)
+  {{else -}}
+  want(t,"DELETE",path+"/1","fixture-bound","",204)
+  {{end -}}
+  if count(1,1)!=0||count(2,1)!=1{t.Fatal("DELETE crossed tenant or missed authorized row")}
+  want(t,"DELETE",path+"/1","fixture-a","",404)
+  t.Log("DELETE: authorized route ID affected only its tenant; equivalent row in tenant 2 survived")
+  }
+  {{else}}undeclared("DELETE",path+"/1"){{end}}
+
+  {{end -}}
+  seed(7)
+  if count(1,1)!=1||count(2,7)!=1{t.Fatal("fixture rows missing")}
+  var n int
+  if e:=db.QueryRow(ctx,`SELECT count(*) FROM {{.SQL}}`).Scan(&n);e!=nil||n!=0{t.Fatal("tenant scope leaked on connection reuse")}
+  single,e:=pgx.Connect(ctx,roleURL("uag_single"));if e!=nil{t.Fatal(e)};defer single.Close(ctx)
+  if _,e=single.Exec(ctx,`SELECT set_config('uag.tenant_id','2',false)`);e!=nil{t.Fatal(e)}
+  if e=single.QueryRow(ctx,`SELECT count(*) FROM {{.SQL}}`).Scan(&n);e!=nil||n!=0{t.Fatal("RLS accepted an unassigned tenant selector")}
+  if _,e=single.Exec(ctx,`SELECT set_config('uag.tenant_id','1',false)`);e!=nil{t.Fatal(e)}
+  if e=single.QueryRow(ctx,`SELECT count(*) FROM {{.SQL}} WHERE id=1`).Scan(&n);e!=nil||n!=1{t.Fatal("RLS hid the assigned tenant")}
+  t.Log("SQL: role uag_single sees only its assigned tenant; unscoped reused runtime connection sees no rows")
+  {{if $.Spec.Generic -}}{{template "genericCases" (caseData . $.Spec.Multi)}}{{end}}
+
+ })
+ {{end}}
+ {{if .Spec.Multi -}}{{template "multiCases" .Spec.Resources}}{{end -}}
+ if len(samples)>0 {
+  slices.Sort(samples)
+  var m runtime.MemStats
+  runtime.ReadMemStats(&m)
+  t.Logf("HTTP count=%d p50=%s p95=%s test_process_heap_bytes=%d test_process_rss_kib=%d test_process_cpu_ticks=%d",len(samples),samples[len(samples)/2],samples[(len(samples)*95+99)/100-1],m.Alloc,rssKiB,cpuTicks)
+ }
+ t.Log(fmt.Sprintf("PostgreSQL %s; restricted roles, ordinary SQL with RLS, authority fixtures",admin.PgConn().ParameterStatus("server_version")))
+}
+
+{{if .Spec.Generic -}}
+// TestMain's alternate mode is never part of the generated runtime binary.
+func TestMain(m *testing.M){
+ dsn:=os.Getenv("YBF_EAC_RESTART_URL")
+ if dsn==""{os.Exit(m.Run())}
+ cfg,e:=pgx.ParseConfig(dsn);if e!=nil||cfg.Host!="127.0.0.1"||cfg.User!="uag_api"||cfg.Database!="postgres"{os.Exit(2)}
+ pw,e:=hex.DecodeString(cfg.Password);if e!=nil||len(pw)!=24{os.Exit(2)}
+ ctx,cancel:=context.WithTimeout(context.Background(),15*time.Second);defer cancel()
+ pool,e:=postgres.Open(ctx,dsn,1);if e!=nil{os.Exit(2)};defer pool.Close()
+ var marker string
+ if e=pool.QueryRow(ctx,"SELECT current_setting('uag.lab',true)").Scan(&marker);e!=nil||marker!="on"{os.Exit(2)}
+ h,e:=New(ctx,pool,Options{Authority:func(_ context.Context,credential string,op Operation)(Decision,error){
+  if credential!="fixture-a" {return Decision{},ErrIdentity}
+  {{if .Spec.Multi}}if op.Action!=op.Resource+".get" || op.ID<1 {return Decision{},ErrDenied}
+  {{else}}if op.Resource!={{range .Spec.Resources}}{{quote .Name}}{{end}} || op.Action!={{range .Spec.Resources}}{{quote (index .Operations "get")}}{{end}} || op.ID<1 {return Decision{},ErrDenied}
+  {{end -}}return Decision{Allowed:true,Tenant:tenant.Scope{CallerID:"lab",TenantID:1}},nil
+ }})
+ if e!=nil{os.Exit(2)}
+ listener,e:=net.Listen("tcp4","127.0.0.1:0");if e!=nil{os.Exit(2)}
+ defer listener.Close()
+ fmt.Println("http://"+listener.Addr().String())
+ srv:=http.Server{Handler:h,ReadHeaderTimeout:2*time.Second}
+ _=srv.Serve(listener)
+}
+
+func assertResourceBody(t *testing.T, raw,want string,id string){
+ t.Helper()
+ a,b:=map[string]json.RawMessage{},map[string]json.RawMessage{}
+ if json.Unmarshal([]byte(raw),&a)!=nil||json.Unmarshal([]byte(want),&b)!=nil{t.Fatal("invalid response DTO")}
+ b["id"]=json.RawMessage(strconv.Quote(id))
+ if len(a)!=len(b){t.Fatalf("response DTO fields differ: got %s",raw)}
+ for key,v:=range b{
+  var x,y any
+  if json.Unmarshal(a[key],&x)!=nil||json.Unmarshal(v,&y)!=nil||x!=y{t.Fatalf("response DTO field %s differs: got %s want %s",key,a[key],v)}
+ }
+}
+{{end -}}
+{{if .Spec.Generic -}}
+func resourceMap(t *testing.T,raw string)map[string]json.RawMessage{
+ t.Helper()
+ var out map[string]json.RawMessage
+ if json.Unmarshal([]byte(raw),&out)!=nil||out==nil{t.Fatal("expected JSON object")}
+ return out
+}
+func editResourceBody(t *testing.T,raw,field,edit string)string{
+ t.Helper()
+ out:=resourceMap(t,raw)
+ if edit==""{delete(out,field)}else{out[field]=json.RawMessage(edit)}
+ b,e:=json.Marshal(out)
+ if e!=nil{t.Fatal("invalid generated field edit")}
+ return string(b)
+}
+func resourceID(t *testing.T,raw string)string{
+ t.Helper()
+ var s string
+ if json.Unmarshal(resourceMap(t,raw)["id"],&s)!=nil{t.Fatal("identity is not a string")}
+ n,e:=strconv.ParseInt(s,10,64)
+ if e!=nil||n<1||n>9007199254740991||strconv.FormatInt(n,10)!=s{t.Fatal("noncanonical assigned identity")}
+ return s
+}
+{{end -}}

@@ -1,0 +1,53 @@
+{
+  "schema": "ybf.generator/v1",
+  "name": "warehouse",
+  "module": "example.com/yuya/warehouse",
+  "application": {
+    "schema": "ybf.application/v1",
+    "profile": "postgres",
+    "enable": []
+  },
+  "tenantIsolation": true,
+  "maxConnections": 2,
+  "resources": [
+    {
+      "name": "warehouse",
+      "operations": {
+        "list": "warehouse.list",
+        "get": "warehouse.get",
+        "create": "warehouse.create",
+        "update": "warehouse.update",
+        "delete": "warehouse.delete"
+      },
+      "fields": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 65,
+          "required": true,
+          "name": "code"
+        },
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 65,
+          "required": true,
+          "name": "description"
+        },
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000,
+          "required": true,
+          "name": "capacity"
+        },
+        {
+          "type": "boolean",
+          "required": true,
+          "name": "enabled"
+        }
+      ]
+    }
+  ],
+  "contract": "warehouse-crud/1"
+}

@@ -1,0 +1,15 @@
+package app
+
+import "context"
+
+// BusinessInput carries the validated typed create/update request where applicable.
+// Value is a detached typed value (not a pointer). Changing a local copy or
+// the copied Operation cannot change the authorized identity or persisted data.
+// Obtain the trusted tenant using YBF tenant.FromContext. Hooks only validate;
+// do not perform out-of-transaction side effects.
+type BusinessInput struct { Operation Operation; Value any }
+type BusinessHook func(context.Context,BusinessInput) error
+
+// BusinessRules is intended for customization. Returning an error rejects the
+// operation with a sanitized 422; it cannot grant access or switch tenant.
+func BusinessRules(context.Context,BusinessInput)error{return nil}

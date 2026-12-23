@@ -1,0 +1,19 @@
+{
+  "schema": "ybf.generator/v1",
+  "contract": "resource-crud/1",
+  "name": "supplier-eac",
+  "module": "example.com/yuya/supplier-eac",
+  "application": {"schema":"ybf.application/v1","profile":"postgres","enable":[]},
+  "tenantIsolation": true,
+  "maxConnections": 2,
+  "resources": [{
+    "name": "supplier",
+    "fields": [
+      {"name":"ref","type":"string","required":true,"minLength":2,"maxLength":36},
+      {"name":"rating","type":"integer","required":true,"minimum":1,"maximum":5},
+      {"name":"contact","type":"string","required":true,"maxLength":70},
+      {"name":"preferred","type":"boolean","required":true}
+    ],
+    "operations": {"list":"supplier.list","get":"supplier.get","create":"supplier.create","update":"supplier.update","delete":"supplier.delete"}
+  }]
+}

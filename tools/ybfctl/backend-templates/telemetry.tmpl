@@ -1,0 +1,25 @@
+package main
+
+import (
+ "context"
+ "errors"
+ "strconv"
+
+ otelx "github.com/yuyaiq/yuyaiq-backend-framework/adapters/otel"
+ "github.com/yuyaiq/yuyaiq-backend-framework/core/observe"
+)
+
+func newTelemetry(startup context.Context, lookup func(string)(string,bool)) (*otelx.Telemetry, error) {
+ cfg:=otelx.DefaultConfig("{{.Name}}")
+ if v,ok:=lookup("YBF_OTEL_SERVICE");ok{cfg.Service=v}
+ cfg.Version,_=lookup("YBF_OTEL_VERSION")
+ cfg.Environment,_=lookup("YBF_OTEL_ENVIRONMENT")
+ cfg.Endpoint,_=lookup("YBF_OTEL_ENDPOINT")
+ if v,ok:=lookup("YBF_OTEL_SAMPLE_RATE");ok{
+  rate,e:=strconv.ParseFloat(v,64)
+  if e!=nil{return nil,errors.New("invalid telemetry sampling")}
+  cfg.SampleRate=rate
+ }
+ cfg.TraceContext=observe.WithTrace
+ return otelx.New(startup,cfg)
+}

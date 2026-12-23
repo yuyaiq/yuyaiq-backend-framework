@@ -1,0 +1,58 @@
+{{define "multiCases" -}}
+t.Run("resource-coexistence",func(t *testing.T){
+ type fixture struct { path, table, payload string; fields []string }
+ fixtures:=[]fixture{
+ {{range .}}{ {{quote .URL}},{{quote .SQL}},{{resourceLower . | quote}},[]string{ {{range .Fields}}{{quote .Name}},{{end}} } },
+ {{end -}}
+ }
+ for _,r:=range fixtures {
+  if _,e:=admin.Exec(ctx,"DELETE FROM "+r.table);e!=nil{t.Fatal("fixture reset failed")}
+ }
+ // The same typed request is concurrently authorized for two tenants and
+ // rejected for an unprivileged caller, with one request trio per resource.
+ created:=make([][2]string,len(fixtures))
+ t.Run("concurrent-creates",func(t *testing.T){
+  for i,r:=range fixtures {
+   for j,credential:=range []string{"fixture-a","fixture-b","fixture-deny"}{
+    t.Run(r.path+"-"+credential,func(t *testing.T){
+     t.Parallel()
+     if j==2 {want(t,"POST",r.path,credential,r.payload,403);return}
+     body:=want(t,"POST",r.path,credential,r.payload,201)
+     id:=resourceID(t,body)
+     assertResourceBody(t,body,r.payload,id)
+     created[i][j]=id
+    })
+   }
+  }
+ })
+ for i,r:=range fixtures {
+  var n int
+  if e:=admin.QueryRow(ctx,"SELECT count(*) FROM "+r.table).Scan(&n);e!=nil||n!=2{t.Fatalf("unexpected cardinality for %s: %d",r.path,n)}
+  for j,credential:=range []string{"fixture-a","fixture-b"}{
+   assertResourceBody(t,want(t,"GET",r.path+"/"+created[i][j],credential,"",200),r.payload,created[i][j])
+   want(t,"GET",r.path+"/"+created[i][1-j],credential,"",404)
+  }
+  for j,other:=range fixtures {
+   if i==j {continue}
+   fields:=resourceMap(t,r.payload)
+   for _,field:=range other.fields {
+    if _,ok:=fields[field];ok{continue}
+    wrong:=editResourceBody(t,r.payload,field,"false")
+    want(t,"POST",r.path,"fixture-a",wrong,400)
+    want(t,"PATCH",r.path+"/"+created[i][0],"fixture-a",wrong,400)
+    want(t,"GET",r.path+"?offset=0&limit=1&sort="+field+":asc","fixture-a","",400)
+    break
+   }
+  }
+  if i>0 {want(t,"POST",r.path,"fixture-first",r.payload,403)}
+ }
+ // The first-resource credential is actually allowed to create; distinguish
+ // denial on another resource from a credential that is always rejected.
+ want(t,"POST",fixtures[0].path,"fixture-first",fixtures[0].payload,{{if (index . 0).HasUnique}}409{{else}}201{{end}})
+ want(t,"DELETE",fixtures[0].path+"/"+created[0][0],"fixture-a","",204)
+ for i,r:=range fixtures[1:]{
+  id:=created[i+1][0]
+  assertResourceBody(t,want(t,"GET",r.path+"/"+id,"fixture-a","",200),r.payload,id)
+ }
+})
+{{end}}

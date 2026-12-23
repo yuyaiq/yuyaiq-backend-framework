@@ -1,0 +1,16 @@
+package main
+
+import (
+ "bytes"
+ "fmt"
+ "os"
+ "github.com/yuyaiq/yuyaiq-backend-framework/core/postgresjobs"
+)
+
+// This separate command only emits SQL. It never opens a database connection.
+func main(){
+ b,e:=postgresjobs.Migrations.ReadFile("migrations/00001_jobs.sql")
+ up,_,ok:=bytes.Cut(b,[]byte("-- +goose Down"))
+ if e!=nil||!ok {fmt.Fprintln(os.Stderr,"native migration unavailable");os.Exit(1)}
+ if _,e=os.Stdout.Write(up);e!=nil{os.Exit(1)}
+}

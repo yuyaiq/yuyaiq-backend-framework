@@ -1,0 +1,43 @@
+package main
+
+import (
+ "context"
+ "errors"
+ "log"
+ "log/slog"
+ "net/http"
+ "os"
+
+ app "{{.Module}}"
+ "github.com/yuyaiq/yuyaiq-backend-framework/core/foundation"
+ "github.com/yuyaiq/yuyaiq-backend-framework/core/postgres"
+)
+
+func main(){
+ ctx,stop:=foundation.ProcessContext(context.Background());defer stop()
+ cfg,e:=foundation.LoadHTTP(os.LookupEnv);if e!=nil{log.Fatal(e)}
+ e=foundation.RunHTTP(ctx,cfg,initialize(configureAuthority, os.LookupEnv))
+ if e!=nil{log.Fatal(e)}
+}
+
+func initialize(authority func(context.Context)(app.Authority,error),lookup func(string)(string,bool)) foundation.InitHTTP {
+ return func(ctx context.Context)(http.Handler,func(),error){
+  a,e:=authority(ctx);if e!=nil||a==nil{return nil,nil,errors.New("trusted resource authority not configured")}
+  dsn,_:=lookup("YBF_DATABASE_URL")
+  db,e:=postgres.Open(ctx,dsn,app.MaxConnections)
+  if e!=nil{return nil,nil,errors.New("database unavailable")}
+  options:=app.Options{Authority:a,Business:app.BusinessRules,Logger:slog.Default()}
+  {{if .Otel}}
+  // Foundation owns cleanup on both startup failure and shutdown after drain.
+  telemetry,e:=newTelemetry(ctx,lookup)
+  if e!=nil{return nil,db.Close,e}
+  options.Telemetry=telemetry
+  cleanup:=func(){
+   defer db.Close()
+   if e:=telemetry.Shutdown(context.Background());e!=nil{slog.Default().Warn("telemetry shutdown did not finish cleanly")}
+  }
+  {{else}}cleanup:=db.Close{{end}}
+  h,e:=app.New(ctx,db,options)
+  return h,cleanup,e
+ }
+}

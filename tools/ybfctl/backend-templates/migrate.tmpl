@@ -1,0 +1,15 @@
+package main
+
+import (
+ "context"
+ "log"
+ "os"
+ "time"
+
+ "{{.Module}}/migrations"
+)
+
+func main(){
+ ctx,stop:=context.WithTimeout(context.Background(),30*time.Second);defer stop()
+ if e:=migrations.Up(ctx,os.Getenv("YBF_MIGRATION_URL"));e!=nil{log.Fatal(e)}
+}

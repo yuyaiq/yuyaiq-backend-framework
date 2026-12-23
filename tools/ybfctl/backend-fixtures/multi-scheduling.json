@@ -1,0 +1,67 @@
+{
+  "schema": "ybf.generator/v1",
+  "contract": "multi-resource-crud/1",
+  "name": "multi-scheduling",
+  "module": "example.com/yuya/multi-scheduling",
+  "application": {
+    "schema": "ybf.application/v1",
+    "profile": "postgres",
+    "enable": [
+      "observe"
+    ]
+  },
+  "tenantIsolation": true,
+  "maxConnections": 4,
+  "resources": [
+    {
+      "name": "appointment",
+      "fields": [
+        {
+          "required": true,
+          "name": "code",
+          "type": "string",
+          "maxLength": 16,
+          "unique": true
+        },
+        {
+          "required": true,
+          "name": "priority",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 99
+        }
+      ],
+      "operations": {
+        "list": "appointment.list",
+        "get": "appointment.get",
+        "create": "appointment.create",
+        "update": "appointment.update",
+        "delete": "appointment.delete"
+      }
+    },
+    {
+      "name": "calendar",
+      "fields": [
+        {
+          "required": true,
+          "name": "code",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9
+        },
+        {
+          "required": true,
+          "name": "visible",
+          "type": "boolean"
+        }
+      ],
+      "operations": {
+        "list": "calendar.list",
+        "get": "calendar.get",
+        "create": "calendar.create",
+        "update": "calendar.update",
+        "delete": "calendar.delete"
+      }
+    }
+  ]
+}

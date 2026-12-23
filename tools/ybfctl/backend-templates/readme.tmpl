@@ -1,0 +1,38 @@
+# {{.Name}}
+
+Backend Go generado por UAG-001A. API y SQL tipados a partir de openapi.json y
+queries.sql. Los contratos, herramientas y hashes constan en generation.json.
+El plan registra la base de procedencia. Los módulos del framework usan un
+kit local verificado mientras no existan referencias oficiales. Para compilar
+sin generador, use un proxy de archivos con las dependencias públicas
+previamente verificadas y sin fallback a un proxy público para el grafo mixto.
+{{if .Otel}}
+Este backend selecciona OTel explícitamente. Incluya `adapters/otel` del mismo kit.
+
+Configure en el entorno de ejecución `YBF_OTEL_SERVICE` (por defecto,
+el nombre de la aplicación), `YBF_OTEL_VERSION` y `YBF_OTEL_ENVIRONMENT`
+opcionales, `YBF_OTEL_ENDPOINT` (origen HTTPS o HTTP loopback literal)
+y `YBF_OTEL_SAMPLE_RATE` (0..1, predeterminado 0.1). Sin endpoint no
+hay exportación. El endpoint inválido impide arrancar; un colector
+no alcanzable no impide prestar servicio. No incluya credenciales en
+estos valores. Las trazas remotas entrantes no son de confianza.
+{{end}}
+
+Aprovisione una base dedicada, un rol de migraciones propietario del esquema y
+el grupo NOLOGIN `uag_runtime`. Conceda membresía únicamente al login runtime,
+sin propiedad, permisos DDL ni BYPASSRLS. El rol de migraciones ejecuta
+`go run ./cmd/migrate` con YBF_MIGRATION_URL y provisiona las asignaciones
+(login, tenant_id) en app.tenant_access. El runtime usa YBF_DATABASE_URL.
+El GUC es solo selector: la política requiere login y asignación. No entregue
+las credenciales del workload a usuarios, ni permita SQL arbitrario en la API.
+
+Implemente `configureAuthority` usando la autoridad de confianza para la
+operación y recurso exactos; el binario original no inicia sin ella. El
+permiso de colección debe cubrir toda la colección del tenant. No se incluye
+integración IAM ni autenticación paralela. Personalice business.go para
+validaciones de negocio puras. La prueba sintética solo existe en código de
+prueba. En producción publique detrás de los PEP y TLS correspondientes.
+
+`go test ./...` ejecuta las pruebas base. La integración requiere los DSN
+efímeros del laboratorio UAG; no use servicios compartidos. No se admite
+regeneración sobre directorios ocupados ni migración automática.
