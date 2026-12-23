@@ -295,6 +295,7 @@ def run(output, reuse_cache=None, reuse_buildcache=None, cli_native=False, nativ
             (output/"bin").mkdir()
             cli = output/"bin"/("ybfctl"+suffix)
             checked("cli-install",["go","install",bom["cli"]["path"]+"@"+VERSION],consumer,env,logs)
+            warm_native_backend_tools(output,consumer,env,logs)
             for name,mode,fixture in [("base","backend","backend-fixtures/supplier.json"),
                  ("otel","backend","backend-fixtures/supplier-otel.json"),("worker","worker","worker-fixtures/inventory.json")]:
                 destination=generation_fixture(output,name,native_fixtures)
@@ -305,7 +306,12 @@ def run(output, reuse_cache=None, reuse_buildcache=None, cli_native=False, nativ
                     raw=(logs/("generate-"+name+".log")).read_bytes().decode("utf-8",errors="replace")
                     for phrase in ("use a private, non-symlink output root","secure output root unsupported on this platform or filesystem",
                                    "unsafe output directory","output root replaced","destination was replaced","exclusive output creation failed",
-                                   "publish interrupted","invalid output root","destination already exists"):
+                                   "publish interrupted","invalid output root","destination already exists",
+                                   "generation [run github.com/ogen-go/ogen/cmd/ogen@v1.26.0]",
+                                   "generation [run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1]",
+                                   "generation [mod tidy]","generation [mod verify]","generation [test -buildvcs=false]",
+                                   "pinned tool step failed","context deadline exceeded","signal: killed","exit status 1",
+                                   "private module missing or invalid","resolved module graph differs","resolved module checksums differ"):
                         if phrase in raw:
                             print("generate-"+name+" diagnostic: "+phrase,flush=True)
                     raise
@@ -361,6 +367,7 @@ def run(output, reuse_cache=None, reuse_buildcache=None, cli_native=False, nativ
                 assert sha((moddir/item["name"]).read_bytes())==item["sha256"], "license evidence drift"
         cli=output/"bin"/("ybfctl"+suffix)
         checked("cli-install",["go","install",bom["cli"]["path"]+"@"+VERSION],consumer,env,logs)
+        warm_native_backend_tools(output,consumer,env,logs)
         checked("cli-audit",[cli,"audit",ROOT],consumer,env,logs)
         bad=generation_fixture(output,"disabled",native_fixtures)
         result=subprocess.run([cli,"backend","generate-release",bad,proxy],env=env,cwd=consumer,
@@ -384,6 +391,37 @@ def run(output, reuse_cache=None, reuse_buildcache=None, cli_native=False, nativ
         scan("cli-binary",consumer,"-mode=binary",cli)
     validate_source()
     print("CI validation PASS; synthetic local distribution only.",flush=True)
+
+def warm_native_backend_tools(output,consumer,env,logs):
+    if os.name != "nt":
+        return
+    # Keep the CLI's five-minute generation deadline and exact build-tool
+    # locks. Populate the same isolated Go caches, not alternative tools.
+    warm=output/"tool-warm"
+    warm.mkdir()
+    for name,pkg in [("ogen","github.com/ogen-go/ogen/cmd/ogen"),
+                     ("sqlc","github.com/sqlc-dev/sqlc/cmd/sqlc")]:
+        folder=warm/name
+        folder.mkdir()
+        for ext in (".mod",".sum"):
+            shutil.copyfile(ROOT/"tools/ybfctl/public-tools"/(name+ext),folder/("go"+ext))
+        checked("warm-"+name,["go","build","-buildvcs=false","-mod=readonly",
+                    "-modfile="+str(folder/"go.mod"),"-o",folder/(name+".exe"),pkg],
+                    consumer,{**env,"GOFLAGS":""},logs)
+
+def remove_native_ci_workspace(root):
+    # Go owns the read-only module cache. Clean that exact private cache
+    # before removing the disposable runner workspace.
+    if (root/"modcache").exists():
+        env={k:v for k,v in os.environ.items() if not k.upper().startswith("GO")
+             and k.upper() not in {"GH_TOKEN","GITHUB_TOKEN"}}
+        env.update(GOENV="off",GOWORK="off",GO111MODULE="on",GOTOOLCHAIN="local",
+                   GOTELEMETRY="off",GOPROXY="off",GOSUMDB="off",GOMODCACHE=str(root/"modcache"))
+        p=subprocess.run(["go","clean","-modcache"],cwd=root,env=env,
+                         stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=180)
+        if p.returncode:
+            raise RuntimeError("isolated Go module-cache cleanup failed")
+    shutil.rmtree(root)
 
 def native_ci_workspace():
     # Go TempDir passed the CLI's native Windows root policy; Python's
@@ -434,7 +472,12 @@ def main():
             try:
                 run(root,cli_native=a.cli_native,native_fixtures=True)
             finally:
-                shutil.rmtree(root)
+                failed=sys.exc_info()[0] is not None
+                try:
+                    remove_native_ci_workspace(root)
+                except (OSError,RuntimeError,subprocess.TimeoutExpired):
+                    print("native CI workspace cleanup failed",flush=True)
+                    if not failed: raise
         else:
             with tempfile.TemporaryDirectory(prefix="ybf-ci-") as temp:
                 run(Path(temp),cli_native=a.cli_native)
