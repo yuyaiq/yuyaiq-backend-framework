@@ -280,6 +280,10 @@ def run(output, reuse_cache=None, reuse_buildcache=None, cli_native=False, nativ
                 if fields and fields[0]=="require": fields=fields[1:]
                 if len(fields)>=2 and "/" in fields[0] and re.fullmatch(r"v[0-9][a-zA-Z0-9.+-]*",fields[1]):
                     approved.add((fields[0],fields[1]))
+            for line in (folder/"go.sum").read_text().splitlines():
+                fields=line.split()
+                if len(fields)==3:
+                    approved.add((fields[0],fields[1].removesuffix("/go.mod")))
             assert approved and not any("yuyaiq" in path.lower() for path,_ in approved)
             p=subprocess.run(["go","mod","download","-json","all"],cwd=folder,env={**env,"GOFLAGS":"-mod=readonly"},
                 stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=900)
@@ -300,10 +304,15 @@ def run(output, reuse_cache=None, reuse_buildcache=None, cli_native=False, nativ
                         "tls handshake timeout","not enough space","access is denied") if k in err),"other")
                     artifact=next((k for k in (".zip",".mod",".info") if k in err),"unknown")
                     endpoint="guarded_proxy" if "127.0.0.1" in err else "public_proxy" if "proxy.golang.org" in err else "sumdb" if "sum.golang.org" in err else "unknown"
-                    if (path,ver) in approved:
-                        print("SQLC_DOWNLOAD_FAIL "+path+"@"+ver+" "+category+" "+artifact+" "+endpoint,flush=True)
+                    for match in re.finditer(r"(?:https://proxy[.]golang[.]org|http://127[.]0[.]0[.]1:[0-9]+)/([A-Za-z0-9._!/-]{1,200})/@v/(v[0-9][A-Za-z0-9.+-]{0,100})[.](zip|mod|info)",obj["Error"]):
+                        mpath,mver,mext=match.groups()
+                        if not re.search(r"yuyaiq|jdvillanuevavillalobos",mpath,re.I):
+                            print("SQLC_FAILED_REQUEST "+mpath+"@"+mver+" "+mext,flush=True)
+                    if re.fullmatch(r"[A-Za-z0-9._!/-]{1,200}",path) and re.fullmatch(r"v[0-9][A-Za-z0-9.+-]{0,100}",ver) and not re.search(r"yuyaiq|jdvillanuevavillalobos",path,re.I):
+                        classification="locked" if (path,ver) in approved else "transitive"
+                        print("SQLC_DOWNLOAD_FAIL "+path+"@"+ver+" "+category+" "+artifact+" "+endpoint+" "+classification,flush=True)
                     else:
-                        print("SQLC_DOWNLOAD_FAIL unlisted_public_or_unknown "+category,flush=True)
+                        print("SQLC_DOWNLOAD_FAIL redacted_or_unknown "+category+" "+artifact+" "+endpoint+" path_present="+str(bool(path))+" version_present="+str(bool(ver)),flush=True)
                 else: successes+=1
             if p.stderr:
                 err=p.stderr.decode("utf-8",errors="replace").lower()
