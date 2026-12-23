@@ -31,27 +31,36 @@ PATH = re.compile(r"/[A-Za-z0-9!._~+/-]+/(?:@latest|@v/(?:list|[A-Za-z0-9!._~+\-
 # behavior or dependency versions changed; every unchanged baseline blob stays exact.
 TEST_METADATA_MODIFIED = {
     "adapters/httpsecurity/adapter_test.go": "d74b45c911586846d0f4dd6444f8553fec5a6c7b",
-    "adapters/httpsecurity/go.sum": "5e1c23b1bddde915b9205fa3d85cda080daedca3",
-    "adapters/introspectionsecurity/go.sum": "5e1c23b1bddde915b9205fa3d85cda080daedca3",
-    "adapters/oidcsecurity/go.sum": "11f7130b0e0f90eb61016ec4d1ef0b13b075967c",
-    "adapters/postgresaudit/go.sum": "a53c58f6b0cc4f4b17f416b82ff54fd1c334d9dc",
-    "adapters/postgresbff/go.sum": "2d44064ce531ec46c6720c9f6b18e1536201bdcc",
-    "adapters/postgresgrants/go.sum": "96c706f1c69158e076543d80825e461a232c9aa0",
-    "adapters/valkeybff/go.sum": "fb1e924e78a540b8fe0a83af310c10e38b9f9b24",
-    "bff/go.sum": "86b8cbf20c726598e5d050d168fbacf17e5c9df4",
-    "core/postgres/go.sum": "c33a5d7c2eb57db27325717f98dfc214db4cb6e5",
-    "core/postgresevents/go.sum": "a53c58f6b0cc4f4b17f416b82ff54fd1c334d9dc",
-    "core/postgresjobs/go.sum": "a53c58f6b0cc4f4b17f416b82ff54fd1c334d9dc",
+    "adapters/httpsecurity/go.sum": "6c93beab9e8019b04d932fcd374482a361981b4d",
+    "adapters/introspectionsecurity/adapter_test.go": "7986ae1f5cddc4e0f6dbb1f283b168c4f2a9b37b",
+    "adapters/introspectionsecurity/go.sum": "6c93beab9e8019b04d932fcd374482a361981b4d",
+    "adapters/introspectionsecurity/integration_test.go": "fc6441c169e629dc0ccf49168f4c92025c1d1f5a",
+    "adapters/oidcsecurity/go.sum": "64a51a2a1352ad6eb49e8dc3e5cebe62c66c7b1a",
+    "adapters/postgresaudit/go.sum": "ecd18e7c63e927076977733076d77c6f243e13d7",
+    "adapters/postgresbff/go.sum": "e734b8d6c17d6019561d0f603fb2ef727712b7c7",
+    "adapters/postgresgrants/go.sum": "2bdc933176cfb80ba71939d3fe6e905666ae33a2",
+    "adapters/valkeybff/go.sum": "90f7e0433a4e90e7483b20227a462063ae7c66ce",
+    "bff/go.sum": "b03d12cc5d011340d7975eda2a4274d2059ded0f",
+    "core/postgres/config_test.go": "dabfdcba807d6495b54a42bca3d2e34e013d06eb",
+    "core/postgres/go.sum": "c0c1f9df981375875923413575c5c0bd5fc2f3f2",
+    "core/postgresevents/go.sum": "ecd18e7c63e927076977733076d77c6f243e13d7",
+    "core/postgresjobs/go.sum": "ecd18e7c63e927076977733076d77c6f243e13d7",
     "core/svchttp/client_test.go": "033ab5c6635eed15bddc5f4a3f2665fbe7027aa3",
-    "docs/distribution/public-module-bom.simulation.json": "4724cfb435c556eaaf5b55cc81c301d15b8ce564",
-    "examples/products-api/go.sum": "5ebfb6c7b97f5be1435f76f41bcec71f3f6a8401",
-    "oauthclient/go.sum": "5e1c23b1bddde915b9205fa3d85cda080daedca3",
+    "docs/distribution/public-module-bom.simulation.json": "8024aeffd64f69f6a7d4fef55e5cab88aa641b92",
+    "examples/products-api/go.sum": "fe2e4efd999a261b9253ce061437262a9f3afcd7",
+    "oauthclient/go.sum": "6c93beab9e8019b04d932fcd374482a361981b4d",
     "oauthclient/operations_test.go": "fea37e9c6f2957c2e82bf11a25e925876ab3247b",
-    "tools/ybfctl/public_mode.go": "78d9029d5f82cf942002fa28ecfa56c25bf914ff",
+    "tools/ybfctl/public_mode.go": "275d4107532aeb2c5b7594918517a4fa18757ad0",
 }
 TEST_ADDED = {
     "adapters/httpsecurity/credential_linux_test.go": "50fca6383d0e6fd2c543cbfb5beacbfb4cd07c23",
     "adapters/httpsecurity/credential_unsupported_test.go": "cf6b9fc47a5b265c49e74f5fa7650d5bd940f99f",
+    "adapters/introspectionsecurity/adapter_linux_test.go": "4982734e36d1c08d2b292d8f5b3b942b0eda6137",
+    "adapters/introspectionsecurity/adapter_unsupported_test.go": "54f991cf63000bede23ff4269e40657dce1061ef",
+    "core/examples/secure-configuration/main_unsupported_test.go": "a722ac78da7908bad90beecc2f1bebc75a3ba132",
+    "core/postgres/file_password_linux_test.go": "5cc67c4dd4456e49f65c5660471ab3c1ddeadbad",
+    "core/postgres/file_password_unsupported_test.go": "113ace2d9125dceb8b61fd43427bdc5852ed7296",
+    "core/secureconfig/secret_unsupported_test.go": "6d019dfd94879884ad46b03c02c47bd2d67c511b",
 }
 
 def sha(data):
@@ -149,6 +158,7 @@ def module_test_failure(stdout, module):
              if (m := re.match(r"func (Test[A-Za-z0-9_]+)\(", line))}
     phrases = (
         "Access is denied", "Permission denied", "file name too long",
+        "A required privilege is not held by the client", "privilege not held",
         "The directory name is invalid", "not supported on this platform",
         "The parameter is incorrect", "invalid argument", "no space left on device",
         "not enough space on the disk", "resource temporarily unavailable",
@@ -205,7 +215,7 @@ def checked(label, args, cwd, env, logs, stdin=None):
     print(label + ": PASS", flush=True)
     return proc.stdout
 
-def run(output, reuse_cache=None, reuse_buildcache=None):
+def run(output, reuse_cache=None, reuse_buildcache=None, diagnostic_os=False):
     logs = output / "logs"
     logs.mkdir()
     proxy = output / "proxy"
@@ -261,6 +271,23 @@ def run(output, reuse_cache=None, reuse_buildcache=None):
             out = checked(f"consumer-download-{i+1:02}", ["go","mod","download","-json",r["path"]+"@"+VERSION], consumer, env, logs)
             got = json.loads(out)
             assert got["Sum"] == r["go_sum"] and got["GoModSum"] == r["go_mod_sum"]
+        if diagnostic_os:
+            assert os.name == "nt", "Windows diagnostic only"
+            modules = [r["path"].removeprefix(PREFIX) for r in records] + bom["source_only_modules"]
+            selected = [0] + list(range(6, len(modules)))
+            failures = []
+            for i in selected:
+                label = f"test-{i+1:02}"
+                try:
+                    checked(label, ["go","test","-v","-short","-count=1","-mod=readonly","./..."], ROOT/modules[i], env, logs)
+                except RuntimeError as exc:
+                    failures.append(label)
+                    print(str(exc), flush=True)
+            validate_source()
+            print(f"WINDOWS OS DIAGNOSTIC: {len(selected)-len(failures)}/{len(selected)} PASS; failed labels: {','.join(failures) or 'none'}; NOT FULL CI", flush=True)
+            if failures:
+                raise RuntimeError("Windows OS diagnostic found failures")
+            return
         # Fetch entire public advisory snapshot, never send private module identities.
         dbzip = output/"vulndb.zip"
         with urllib.request.urlopen("https://vuln.go.dev/vulndb.zip", timeout=90) as response:
@@ -334,16 +361,17 @@ def main():
     if not __debug__:
         raise RuntimeError("CI assertions must remain enabled")
     p=argparse.ArgumentParser()
+    p.add_argument("--diagnostic-os",action="store_true")
     p.add_argument("--local-output",type=Path)
     p.add_argument("--reuse-local-module-cache",type=Path)
     p.add_argument("--reuse-local-build-cache",type=Path)
     a=p.parse_args()
     if a.local_output:
         a.local_output.mkdir(parents=True,exist_ok=False)
-        run(a.local_output.resolve(),a.reuse_local_module_cache,a.reuse_local_build_cache)
+        run(a.local_output.resolve(),a.reuse_local_module_cache,a.reuse_local_build_cache,a.diagnostic_os)
     else:
         assert not (a.reuse_local_module_cache or a.reuse_local_build_cache)
         with tempfile.TemporaryDirectory(prefix="ybf-ci-") as temp:
-            run(Path(temp))
+            run(Path(temp),diagnostic_os=a.diagnostic_os)
 if __name__=="__main__":
     main()

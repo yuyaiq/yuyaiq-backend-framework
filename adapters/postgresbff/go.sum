@@ -20,11 +20,11 @@ github.com/stretchr/testify v1.3.0/go.mod h1:M5WIy9Dh21IEIfnGCwXGc5bZfKNJtfHm1UV
 github.com/stretchr/testify v1.7.0/go.mod h1:6Fq8oRcR53rry900zMqJjRRixrwX3KX962/h/Wwjteg=
 github.com/yuyaiq/yuyaiq-backend-framework/adapters/oidcsecurity v0.1.0 h1:HEPtXJC4mjJPZv7lM1JR9thUXzqPcEXpPMchoKOBLGo=
 github.com/yuyaiq/yuyaiq-backend-framework/adapters/oidcsecurity v0.1.0/go.mod h1:noC2B6KXOGOLC29OYIhuxhHLKWXnpEU52tEV+SpFT1Q=
-github.com/yuyaiq/yuyaiq-backend-framework/bff v0.1.1-preview.1 h1:yKKaQyux/8egwdQOGhEmxjucZv4H7ix9ihe0+WlRb2A=
+github.com/yuyaiq/yuyaiq-backend-framework/bff v0.1.1-preview.1 h1:BxZ954DKHiDidBatDHtVjsb8iQW9xgM97Ly0deERg5U=
 github.com/yuyaiq/yuyaiq-backend-framework/bff v0.1.1-preview.1/go.mod h1:pGScFq3uIuYXHPyJsgf2VADRctMG/sLth/a20hzniPE=
-github.com/yuyaiq/yuyaiq-backend-framework/core v0.1.1-preview.1 h1:fTsaw1FAXw3E0I8QVtuOj91fNOwFvMx+6sMOqNIEQ94=
+github.com/yuyaiq/yuyaiq-backend-framework/core v0.1.1-preview.1 h1:/x2IeoTcOayTzn6lGRnDH1+wk7O501bk9hOTV8dFy1M=
 github.com/yuyaiq/yuyaiq-backend-framework/core v0.1.1-preview.1/go.mod h1:wlr+zMulpETBf2pCogtrCCB30Vabz1ak3Op14ycH/XQ=
-github.com/yuyaiq/yuyaiq-backend-framework/oauthclient v0.1.1-preview.1 h1:pYXmZxgbqLaZckHVBQIFEH3FaKkH/tz5EYWow3KXHZE=
+github.com/yuyaiq/yuyaiq-backend-framework/oauthclient v0.1.1-preview.1 h1:qEnrNIUDWM3qj7tMLRCHc4XMnvuGoiSaXUrb2lIijHs=
 github.com/yuyaiq/yuyaiq-backend-framework/oauthclient v0.1.1-preview.1/go.mod h1:Eld1aaqauXM4OYz9JIVZujsYN2wxUogQJINsX++Km4A=
 golang.org/x/sync v0.22.0 h1:SZjpbeLmrCk4xhRSZFNZW5gFUeCeFgjekvI/+gfScek=
 golang.org/x/sync v0.22.0/go.mod h1:9xrNwdLfx4jkKbNva9FpL6vEN7evnE43NNNJQ2LF3+0=

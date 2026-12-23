@@ -4,9 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
-	"runtime"
 	"testing"
 	"time"
 
@@ -99,32 +96,5 @@ func TestPasswordHook(t *testing.T) {
 	}
 	if err := cfg.BeforeConnect(t.Context(), cfg.ConnConfig.Copy()); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal("missing source deadline")
-	}
-}
-
-func TestFilePasswordReadsRotation(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("Linux secureconfig implementation")
-	}
-	dir := t.TempDir()
-	path := filepath.Join(dir, "pg.pass")
-	src := FilePassword(path, 100)
-	if _, err := src(t.Context()); err != ErrCredentials {
-		t.Fatal("missing file was accepted")
-	}
-	for _, want := range []string{" one\n", " two\r\n"} {
-		next := filepath.Join(dir, "next")
-		if os.WriteFile(next, []byte(want), 0600) != nil || os.Rename(next, path) != nil {
-			t.Fatal("file rotation fixture failed")
-		}
-		got, err := src(t.Context())
-		if err != nil || string(got) != want {
-			t.Fatal("password bytes changed")
-		}
-	}
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	if _, err := src(ctx); !errors.Is(err, context.Canceled) {
-		t.Fatal("file source ignored cancellation")
 	}
 }
