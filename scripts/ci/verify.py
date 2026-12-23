@@ -231,7 +231,7 @@ def checked(label, args, cwd, env, logs, stdin=None):
     print(label + ": PASS", flush=True)
     return proc.stdout
 
-def run(output, reuse_cache=None, reuse_buildcache=None, cli_native=False):
+def run(output, reuse_cache=None, reuse_buildcache=None, cli_native=False, native_fixtures=False):
     logs = output / "logs"
     logs.mkdir()
     proxy = output / "proxy"
@@ -266,24 +266,6 @@ def run(output, reuse_cache=None, reuse_buildcache=None, cli_native=False):
     suffix = ".exe" if os.name == "nt" else ""
     with Proxy(proxy) as url:
         env["GOPROXY"] = url
-        if cli_native:
-            assert os.name == "nt", "Windows CLI native diagnostic only"
-            # Probe the exact security predicates in a disposable copy of CLI
-            # source, never change the checked-out source or weaken its policy.
-            destination=output/"base"
-            destination.mkdir(mode=0o700)
-            probe=output/"root-probe"
-            shutil.copytree(ROOT/"tools/ybfctl",probe)
-            (probe/"ci_root_probe_test.go").write_text("//go:build windows\npackage main\nimport (\n \"os\"\n \"path/filepath\"\n \"strings\"\n \"testing\"\n \"golang.org/x/sys/windows\"\n)\nfunc TestCIRootProbe(t *testing.T) {\n probe := func(label, raw string) {\n  p,e:=outputPath(raw); if e!=nil { t.Log(\"ROOT_PROBE \"+label+\" PATH_REJECT\"); return }\n  v:=filepath.VolumeName(p)\n  parts:=strings.FieldsFunc(strings.TrimLeft(strings.TrimPrefix(p,v),\"\\\\/\"),func(c rune)bool{return c=='\\\\'||c=='/'})\n  ptr,e:=windows.UTF16PtrFromString(v+\"\\\\\"); if e!=nil {t.Log(\"ROOT_PROBE \"+label+\" VOLUME_PATH_REJECT\");return}\n  h,e:=windows.CreateFile(ptr,winDirAccess,winShare,nil,windows.OPEN_EXISTING,windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT,0)\n  if e!=nil {t.Log(\"ROOT_PROBE \"+label+\" VOLUME_OPEN_REJECT\");return}\n  if e=winLocal(h,v);e!=nil{windows.CloseHandle(h);t.Log(\"ROOT_PROBE \"+label+\" VOLUME_POLICY_REJECT\");return}\n  chain:=[]*outputDir{};defer func(){closeDirs(chain)}()\n  for i:=0;i<=len(parts);i++ {\n   strict:=i==len(parts);n:=v\n   var parent *outputDir\n   if i>0 { parent=chain[len(chain)-1];n=parts[i-1];h,e=winOpenAt(parent,n,false,true);if e!=nil{t.Logf(\"ROOT_PROBE %s NATIVE_OPEN_REJECT depth=%d\",label,i);return} }\n   id,e:=winIdentity(h,true);if e!=nil{windows.CloseHandle(h);t.Logf(\"ROOT_PROBE %s IDENTITY_REJECT depth=%d\",label,i);return}\n   if e=winDACL(h,strict,!strict,false);e!=nil{\n    user,_:=winUser();sd,se:=windows.GetSecurityInfo(h,windows.SE_FILE_OBJECT,windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)\n    category:=\"DACL_REJECT\"\n    if se==nil && sd!=nil && sd.IsValid(){ owner,_,oe:=sd.Owner();if oe!=nil || owner==nil || !winTrusted(owner.String(),user,!strict){category=\"OWNER_REJECT\"}}\n    windows.CloseHandle(h);t.Logf(\"ROOT_PROBE %s %s depth=%d strict=%t\",label,category,i,strict);return\n   }\n   d:=&outputDir{file:os.NewFile(uintptr(h),n),id:id,parent:parent,name:n};chain=append(chain,d)\n  }\n  q,e:=openSecureOutputRoot(raw);if e!=nil{t.Log(\"ROOT_PROBE \"+label+\" ANCHOR_REJECT\");return};defer q.Close()\n  if e=q.checkName(\"probe\");e!=nil{t.Log(\"ROOT_PROBE \"+label+\" ENUMERATION_REJECT\");return}\n  t.Log(\"ROOT_PROBE \"+label+\" PASS\")\n }\n raw:=os.Getenv(\"YBF_CI_PROBE_ROOT\")\n t.Logf(\"ROOT_PROBE SAME_TEMP_PARENT %t\",strings.EqualFold(filepath.Dir(filepath.Dir(raw)),os.TempDir()))\n probe(\"PYTHON\",raw)\n probe(\"GO\",t.TempDir())\n}\n",encoding="utf-8")
-            pe={**env,"YBF_CI_PROBE_ROOT":str(destination)}
-            proc=subprocess.run(["go","test","-v","-short","-count=1","-mod=readonly","-run","^TestCIRootProbe$","."],cwd=probe,env=pe,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=240)
-            for line in proc.stdout.decode("utf-8",errors="replace").splitlines():
-                m=re.search(r"ROOT_PROBE (?:SAME_TEMP_PARENT (?:true|false)|(?:PYTHON|GO) (?:PATH_REJECT|VOLUME_PATH_REJECT|VOLUME_OPEN_REJECT|VOLUME_POLICY_REJECT|NATIVE_OPEN_REJECT depth=[0-9]+|IDENTITY_REJECT depth=[0-9]+|(?:DACL|OWNER)_REJECT depth=[0-9]+ strict=(?:true|false)|ANCHOR_REJECT|ENUMERATION_REJECT|PASS))$",line)
-                if m: print(m.group(0),flush=True)
-            if proc.returncode: raise RuntimeError("native root probe failed (raw output withheld)")
-            validate_source()
-            print("NATIVE ROOT PROBE ONLY; NOT A CI PASS",flush=True)
-            return
         binpath = output/("ziptool"+suffix)
         helper = output/"helper"
         helper.mkdir()
@@ -305,6 +287,37 @@ def run(output, reuse_cache=None, reuse_buildcache=None, cli_native=False):
             out = checked(f"consumer-download-{i+1:02}", ["go","mod","download","-json",r["path"]+"@"+VERSION], consumer, env, logs)
             got = json.loads(out)
             assert got["Sum"] == r["go_sum"] and got["GoModSum"] == r["go_mod_sum"]
+        if cli_native:
+            assert os.name == "nt", "Windows CLI native diagnostic only"
+            cli_source = ROOT/"tools/ybfctl"
+            checked("test-18", ["go","test","-v","-short","-count=1","-mod=readonly","./..."], cli_source, env, logs)
+            env["GOBIN"] = str(output/"bin")
+            (output/"bin").mkdir()
+            cli = output/"bin"/("ybfctl"+suffix)
+            checked("cli-install",["go","install",bom["cli"]["path"]+"@"+VERSION],consumer,env,logs)
+            for name,mode,fixture in [("base","backend","backend-fixtures/supplier.json"),
+                 ("otel","backend","backend-fixtures/supplier-otel.json"),("worker","worker","worker-fixtures/inventory.json")]:
+                destination=generation_fixture(output,name,native_fixtures)
+                try:
+                    checked("generate-"+name,[cli,mode,"generate-public",destination,proxy],consumer,env,logs,
+                        (ROOT/"tools/ybfctl"/fixture).read_bytes())
+                except RuntimeError:
+                    raw=(logs/("generate-"+name+".log")).read_bytes().decode("utf-8",errors="replace")
+                    for phrase in ("use a private, non-symlink output root","secure output root unsupported on this platform or filesystem",
+                                   "unsafe output directory","output root replaced","destination was replaced","exclusive output creation failed",
+                                   "publish interrupted","invalid output root","destination already exists"):
+                        if phrase in raw:
+                            print("generate-"+name+" diagnostic: "+phrase,flush=True)
+                    raise
+                items=list(destination.iterdir())
+                assert len(items)==1 and items[0].is_dir()
+                app=items[0]
+                target="./cmd/worker" if name=="worker" else "./cmd/server"
+                checked("external-test-"+name,["go","test","-short","-count=1","-mod=readonly","./..."],app,env,logs)
+                checked("external-build-"+name,["go","build","-mod=readonly","-o",output/"bin"/(name+suffix),target],app,env,logs)
+            validate_source()
+            print("WINDOWS CLI NATIVE DIAGNOSTIC PASS; NOT FULL CI",flush=True)
+            return
         # Fetch entire public advisory snapshot, never send private module identities.
         dbzip = output/"vulndb.zip"
         with urllib.request.urlopen("https://vuln.go.dev/vulndb.zip", timeout=90) as response:
@@ -349,17 +362,14 @@ def run(output, reuse_cache=None, reuse_buildcache=None, cli_native=False):
         cli=output/"bin"/("ybfctl"+suffix)
         checked("cli-install",["go","install",bom["cli"]["path"]+"@"+VERSION],consumer,env,logs)
         checked("cli-audit",[cli,"audit",ROOT],consumer,env,logs)
-        bad=output/"disabled"
-        bad.mkdir(mode=0o700)
+        bad=generation_fixture(output,"disabled",native_fixtures)
         result=subprocess.run([cli,"backend","generate-release",bad,proxy],env=env,cwd=consumer,
             input=(ROOT/"tools/ybfctl/backend-fixtures/supplier.json").read_bytes(),capture_output=True,timeout=60)
         assert result.returncode!=0 and not any(bad.iterdir())
         print("CLI release disabled: PASS",flush=True)
         for name,mode,fixture in [("base","backend","backend-fixtures/supplier.json"),
              ("otel","backend","backend-fixtures/supplier-otel.json"),("worker","worker","worker-fixtures/inventory.json")]:
-            destination=output/name
-            # Private test fixture; Python 3.13 applies a restricted Windows DACL for 0700.
-            destination.mkdir(mode=0o700)
+            destination=generation_fixture(output,name,native_fixtures)
             checked("generate-"+name,[cli,mode,"generate-public",destination,proxy],consumer,env,logs,
                     (ROOT/"tools/ybfctl"/fixture).read_bytes())
             items=list(destination.iterdir())
@@ -375,6 +385,36 @@ def run(output, reuse_cache=None, reuse_buildcache=None, cli_native=False):
     validate_source()
     print("CI validation PASS; synthetic local distribution only.",flush=True)
 
+def native_ci_workspace():
+    # Go TempDir passed the CLI's native Windows root policy; Python's
+    # temporary ancestor DACL did not. Create only disposable fixtures with
+    # Go's platform implementation, not by changing the caller's ACL.
+    with tempfile.TemporaryDirectory(prefix="ybf-ci-bootstrap-") as bootstrap:
+        helper=Path(bootstrap)/"main.go"
+        helper.write_text("package main\nimport (\"fmt\";\"os\";\"path/filepath\")\nfunc main() {\n root,e:=os.MkdirTemp(\"\",\"ybf-ci-\");if e!=nil{os.Exit(1)}\n for _,n:=range []string{\"base\",\"otel\",\"worker\",\"disabled\"} {\n if e=os.Mkdir(filepath.Join(root,n),0700);e!=nil{_ = os.RemoveAll(root);os.Exit(1)}\n }\n fmt.Print(root)\n}\n",encoding="utf-8")
+        env={k:v for k,v in os.environ.items() if not k.upper().startswith("GO")
+             and k.upper() not in {"GH_TOKEN","GITHUB_TOKEN"}}
+        env.update(GOENV="off",GOWORK="off",GO111MODULE="off",GOTOOLCHAIN="local",
+                   GOTELEMETRY="off",GOPROXY="off",GOSUMDB="off",GOFLAGS="-buildvcs=false")
+        p=subprocess.run(["go","run",str(helper)],cwd=bootstrap,env=env,
+                         stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=180)
+        if p.returncode:
+            raise RuntimeError("native CI workspace creation failed (raw output withheld)")
+        root=Path(os.fsdecode(p.stdout))
+        assert root.is_absolute() and root.name.startswith("ybf-ci-")
+        assert root.parent.resolve()==Path(tempfile.gettempdir()).resolve()
+        assert root.is_dir() and not root.is_symlink()
+        assert {p.name for p in root.iterdir()}=={"base","otel","worker","disabled"}
+        return root
+
+def generation_fixture(output,name,native_fixtures):
+    destination=output/name
+    if native_fixtures:
+        assert destination.is_dir() and not destination.is_symlink() and not any(destination.iterdir())
+    else:
+        destination.mkdir(mode=0o700)
+    return destination
+
 def main():
     if not __debug__:
         raise RuntimeError("CI assertions must remain enabled")
@@ -389,7 +429,14 @@ def main():
         run(a.local_output.resolve(),a.reuse_local_module_cache,a.reuse_local_build_cache,a.cli_native)
     else:
         assert not (a.reuse_local_module_cache or a.reuse_local_build_cache)
-        with tempfile.TemporaryDirectory(prefix="ybf-ci-") as temp:
-            run(Path(temp),cli_native=a.cli_native)
+        if os.name == "nt":
+            root=native_ci_workspace()
+            try:
+                run(root,cli_native=a.cli_native,native_fixtures=True)
+            finally:
+                shutil.rmtree(root)
+        else:
+            with tempfile.TemporaryDirectory(prefix="ybf-ci-") as temp:
+                run(Path(temp),cli_native=a.cli_native)
 if __name__=="__main__":
     main()
