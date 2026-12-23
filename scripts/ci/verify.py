@@ -274,8 +274,12 @@ def run(output, reuse_cache=None, reuse_buildcache=None, cli_native=False, nativ
             for ext in (".mod",".sum"):
                 shutil.copyfile(ROOT/"tools/ybfctl/public-tools"/("sqlc"+ext),folder/("go"+ext))
             lock=(folder/"go.mod").read_text()
-            approved={(m.group(1),m.group(2)) for line in lock.splitlines()
-                      if (m:=re.fullmatch(r"\\s*(?:require\\s+)?([a-zA-Z0-9._/-]+)\\s+(v[0-9][a-zA-Z0-9.+-]*)(?:\\s+// indirect)?\\s*",line))}
+            approved=set()
+            for line in lock.splitlines():
+                fields=line.strip().split()
+                if fields and fields[0]=="require": fields=fields[1:]
+                if len(fields)>=2 and "/" in fields[0] and re.fullmatch(r"v[0-9][a-zA-Z0-9.+-]*",fields[1]):
+                    approved.add((fields[0],fields[1]))
             assert approved and not any("yuyaiq" in path.lower() for path,_ in approved)
             p=subprocess.run(["go","mod","download","-json","all"],cwd=folder,env={**env,"GOFLAGS":"-mod=readonly"},
                 stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=900)
