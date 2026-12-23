@@ -27,6 +27,33 @@ FORMAT_EXCEPTION = {"adapters/valkeybff/backend.go": "14496e8e0db68287adc7d14c5d
 SECRET = re.compile(rb"(?:(?:github_pat_|gh[pousr]_)[A-Za-z0-9_]{30,}|(?:AKIA|ASIA)[A-Z0-9]{16}|npm_[A-Za-z0-9]{30,}|-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----)")
 PATH = re.compile(r"/[A-Za-z0-9!._~+/-]+/(?:@latest|@v/(?:list|[A-Za-z0-9!._~+\-]+\.(?:info|mod|zip)))")
 
+# Exact PO-authorized test and preview metadata delta from BASE. No production
+# behavior or dependency versions changed; every unchanged baseline blob stays exact.
+TEST_METADATA_MODIFIED = {
+    "adapters/httpsecurity/adapter_test.go": "d74b45c911586846d0f4dd6444f8553fec5a6c7b",
+    "adapters/httpsecurity/go.sum": "5e1c23b1bddde915b9205fa3d85cda080daedca3",
+    "adapters/introspectionsecurity/go.sum": "5e1c23b1bddde915b9205fa3d85cda080daedca3",
+    "adapters/oidcsecurity/go.sum": "11f7130b0e0f90eb61016ec4d1ef0b13b075967c",
+    "adapters/postgresaudit/go.sum": "a53c58f6b0cc4f4b17f416b82ff54fd1c334d9dc",
+    "adapters/postgresbff/go.sum": "2d44064ce531ec46c6720c9f6b18e1536201bdcc",
+    "adapters/postgresgrants/go.sum": "96c706f1c69158e076543d80825e461a232c9aa0",
+    "adapters/valkeybff/go.sum": "fb1e924e78a540b8fe0a83af310c10e38b9f9b24",
+    "bff/go.sum": "86b8cbf20c726598e5d050d168fbacf17e5c9df4",
+    "core/postgres/go.sum": "c33a5d7c2eb57db27325717f98dfc214db4cb6e5",
+    "core/postgresevents/go.sum": "a53c58f6b0cc4f4b17f416b82ff54fd1c334d9dc",
+    "core/postgresjobs/go.sum": "a53c58f6b0cc4f4b17f416b82ff54fd1c334d9dc",
+    "core/svchttp/client_test.go": "033ab5c6635eed15bddc5f4a3f2665fbe7027aa3",
+    "docs/distribution/public-module-bom.simulation.json": "4724cfb435c556eaaf5b55cc81c301d15b8ce564",
+    "examples/products-api/go.sum": "5ebfb6c7b97f5be1435f76f41bcec71f3f6a8401",
+    "oauthclient/go.sum": "5e1c23b1bddde915b9205fa3d85cda080daedca3",
+    "oauthclient/operations_test.go": "fea37e9c6f2957c2e82bf11a25e925876ab3247b",
+    "tools/ybfctl/public_mode.go": "78d9029d5f82cf942002fa28ecfa56c25bf914ff",
+}
+TEST_ADDED = {
+    "adapters/httpsecurity/credential_linux_test.go": "50fca6383d0e6fd2c543cbfb5beacbfb4cd07c23",
+    "adapters/httpsecurity/credential_unsupported_test.go": "cf6b9fc47a5b265c49e74f5fa7650d5bd940f99f",
+}
+
 def sha(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -47,6 +74,10 @@ def validate_source():
     assert git("rev-parse", BASE + "^{tree}").decode().strip() == BASE_TREE
     paths = git_paths(BASE)
     assert len(paths) == 442
+    assert TEST_METADATA_MODIFIED.keys() <= paths.keys()
+    assert not (TEST_ADDED.keys() & paths.keys())
+    paths.update(TEST_METADATA_MODIFIED)
+    paths.update(TEST_ADDED)
     for name, expected in paths.items():
         p = ROOT / name
         assert p.is_file() and not p.is_symlink(), "source path missing or invalid"
@@ -62,7 +93,7 @@ def validate_source():
             assert p.is_file() and not p.is_symlink(), "unexpected candidate file type"
             assert not SECRET.search(p.read_bytes()), "bounded credential pattern detected"
             additions += 1
-    print(f"Approved source: 442/442 blobs; {additions} CI additions; bounded credential scan PASS", flush=True)
+    print(f"Approved source: {442-len(TEST_METADATA_MODIFIED)} unchanged baseline blobs; {len(TEST_METADATA_MODIFIED)} exact modified and {len(TEST_ADDED)} exact added test/metadata blobs; {additions} CI additions; bounded credential scan PASS", flush=True)
     return paths
 
 def route(path, proxy):

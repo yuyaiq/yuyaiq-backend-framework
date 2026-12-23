@@ -16,9 +16,9 @@ github.com/stretchr/testify v1.11.1 h1:7s2iGBzp5EwR7/aIZr8ao5+dra3wiQyKjjFuvgVKu
 github.com/stretchr/testify v1.11.1/go.mod h1:wZwfW3scLgRK+23gO65QZefKpKQRnfz6sD981Nm4B6U=
 github.com/stretchr/testify v1.3.0/go.mod h1:M5WIy9Dh21IEIfnGCwXGc5bZfKNJtfHm1UVUgZn+9EI=
 github.com/stretchr/testify v1.7.0/go.mod h1:6Fq8oRcR53rry900zMqJjRRixrwX3KX962/h/Wwjteg=
-github.com/yuyaiq/yuyaiq-backend-framework/core v0.1.1-preview.1 h1:OZhyrINER6bAwbInyRV7q6Fw/1Dzi4ETndeKuPtiGPM=
+github.com/yuyaiq/yuyaiq-backend-framework/core v0.1.1-preview.1 h1:fTsaw1FAXw3E0I8QVtuOj91fNOwFvMx+6sMOqNIEQ94=
 github.com/yuyaiq/yuyaiq-backend-framework/core v0.1.1-preview.1/go.mod h1:wlr+zMulpETBf2pCogtrCCB30Vabz1ak3Op14ycH/XQ=
-github.com/yuyaiq/yuyaiq-backend-framework/core/postgres v0.1.1-preview.1 h1:/AbTjTi0m3FbFs3tykfYlMLG5ox8s8ymRSP++S8clIE=
+github.com/yuyaiq/yuyaiq-backend-framework/core/postgres v0.1.1-preview.1 h1:hZ0i4QVJW3YiPgw0GaYIpQtGcKziQPztLleaQmfWah0=
 github.com/yuyaiq/yuyaiq-backend-framework/core/postgres v0.1.1-preview.1/go.mod h1:EMOoQa/jQV6yVOiSaz+vY4LT5Tqo8QDCT1okc+XebDk=
 golang.org/x/sync v0.22.0 h1:SZjpbeLmrCk4xhRSZFNZW5gFUeCeFgjekvI/+gfScek=
 golang.org/x/sync v0.22.0/go.mod h1:9xrNwdLfx4jkKbNva9FpL6vEN7evnE43NNNJQ2LF3+0=

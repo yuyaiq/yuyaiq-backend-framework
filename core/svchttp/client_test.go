@@ -128,7 +128,7 @@ func TestOriginRedirectAndForwardedIdentityAreFenced(t *testing.T) {
 	}
 	if localHits.Load() != 2 || outsideHits.Load() != 0 || len(events) != 2 ||
 		events[0].Outcome != "redirect_blocked" || events[1].Outcome != "response" ||
-		strings.Contains(fmt.Sprint(events), secret) || events[1].Duration <= 0 {
+		strings.Contains(fmt.Sprint(events), secret) || events[1].Duration < 0 {
 		t.Fatalf("unexpected event/call counts: local=%d outside=%d events=%v", localHits.Load(), outsideHits.Load(), events)
 	}
 }

@@ -4,14 +4,14 @@
   "modules": [
     {
       "go_mod_sum": "h1:wlr+zMulpETBf2pCogtrCCB30Vabz1ak3Op14ycH/XQ=",
-      "go_sum": "h1:OZhyrINER6bAwbInyRV7q6Fw/1Dzi4ETndeKuPtiGPM=",
+      "go_sum": "h1:fTsaw1FAXw3E0I8QVtuOj91fNOwFvMx+6sMOqNIEQ94=",
       "info_sha256": "31d5750691ef4460b942fc3beeaf96c2e1c0d7266a80e090e315c55bf612f3fe",
       "info_time": "2026-12-23T03:31:00Z",
       "mod_sha256": "445d4fc389f627a1ff72ce71415a56a625b9bd232828824698abf91f42ba6bbb",
       "path": "github.com/yuyaiq/yuyaiq-backend-framework/core",
       "version": "v0.1.1-preview.1",
-      "zip_sha256": "0d50346b6a85d07d984c37466a007143a21666951e03b1491526b1c5ff05d63e",
-      "source_sha": "0d50346b6a85d07d984c37466a007143a21666951e03b1491526b1c5ff05d63e"
+      "zip_sha256": "b524b592d55e302eb2cbe2d4eb0a1b2058c0c149610690894f1eeb02e1e432b4",
+      "source_sha": "b524b592d55e302eb2cbe2d4eb0a1b2058c0c149610690894f1eeb02e1e432b4"
     },
     {
       "go_mod_sum": "h1:LHOW9XQU12SCicG0fGVtfVlhMAtJIg9FIjtmgZw99Pc=",
@@ -26,14 +26,14 @@
     },
     {
       "go_mod_sum": "h1:A83un6wENf0HelKyxTnvDUqjDdNIOH/yCyvye5likiI=",
-      "go_sum": "h1:2xq+Rx1n+Dm86gceZwdIGl2juJ2gkVDDX2N/9e2IjQ4=",
+      "go_sum": "h1:EhIfwEE37BiWwjZjcvSHloQZF9nzh3+LsbS/T6XTZzY=",
       "info_sha256": "31d5750691ef4460b942fc3beeaf96c2e1c0d7266a80e090e315c55bf612f3fe",
       "info_time": "2026-12-23T03:31:00Z",
       "mod_sha256": "99e49971b50d1ec23971b1df44ece9c06193af74b12c948d705c3dcf3f4930d7",
       "path": "github.com/yuyaiq/yuyaiq-backend-framework/adapters/httpsecurity",
       "version": "v0.1.1-preview.1",
-      "zip_sha256": "163f6e3835892d992685f563b71800317f4fd34d4310fd8869e22ab862fae5c1",
-      "source_sha": "163f6e3835892d992685f563b71800317f4fd34d4310fd8869e22ab862fae5c1"
+      "zip_sha256": "7256534021617d5f3f7bf483a8b53a8e95a7fa5a8b6f79bedf225e5c2961fc96",
+      "source_sha": "7256534021617d5f3f7bf483a8b53a8e95a7fa5a8b6f79bedf225e5c2961fc96"
     },
     {
       "go_mod_sum": "h1:SCh4uEd+JH92EZbpTiza3et1KjnbA62AumPrh1vv8DI=",
@@ -59,25 +59,25 @@
     },
     {
       "go_mod_sum": "h1:HNNG0FQdej+ZHu4SdDH62kjLWe0n8Ncawk9aXK05vP8=",
-      "go_sum": "h1:LhVP5IwDQNnrnkyHNgAZoOgM7R59Qrd6+Fwi6n/QcPY=",
+      "go_sum": "h1:E8bsDNLk3gVRS0CmiBApUEn4ylkSCx7tRIX2uR8biXg=",
       "info_sha256": "31d5750691ef4460b942fc3beeaf96c2e1c0d7266a80e090e315c55bf612f3fe",
       "info_time": "2026-12-23T03:31:00Z",
       "mod_sha256": "012b9df98d23d9f42af67acfee2c7f3d3fcaafab6fe39adca68cd7fe16bc4eb3",
       "path": "github.com/yuyaiq/yuyaiq-backend-framework/adapters/oidcsecurity",
       "version": "v0.1.1-preview.1",
-      "zip_sha256": "7ee32126049ef9699e034c0c915293227d20c37f726bfc2876518ccb705ff8e3",
-      "source_sha": "7ee32126049ef9699e034c0c915293227d20c37f726bfc2876518ccb705ff8e3"
+      "zip_sha256": "48cc4f942fdb47b150982f051ffc1c3400a3dbb519ed61d7593c306b13df3d63",
+      "source_sha": "48cc4f942fdb47b150982f051ffc1c3400a3dbb519ed61d7593c306b13df3d63"
     },
     {
       "go_mod_sum": "h1:xwhRHcY7OztDv/5TNlcJ+hODHqHzDL5w8Bhs2hTuGfw=",
-      "go_sum": "h1:ueF0OO3AhGXrfJbnIQJD3Qbz5lLDFTsve8XkmiMSFAo=",
+      "go_sum": "h1:O2hZI2r2kRsmIptI9WyhBwuUeBiJBK7LU+rg0Y1m5mI=",
       "info_sha256": "31d5750691ef4460b942fc3beeaf96c2e1c0d7266a80e090e315c55bf612f3fe",
       "info_time": "2026-12-23T03:31:00Z",
       "mod_sha256": "5041064062900e6b4a9d2c0212b9f42324796409052488ff72ecca6251544806",
       "path": "github.com/yuyaiq/yuyaiq-backend-framework/adapters/introspectionsecurity",
       "version": "v0.1.1-preview.1",
-      "zip_sha256": "eee953ef0e715b7b3d7657480ac16596c4a3f244a33e259993566195ba9c3086",
-      "source_sha": "eee953ef0e715b7b3d7657480ac16596c4a3f244a33e259993566195ba9c3086"
+      "zip_sha256": "0fdd1f93b3faeee046d1b0d57e18c1d922a508f72bf821867be806bf2d5ef379",
+      "source_sha": "0fdd1f93b3faeee046d1b0d57e18c1d922a508f72bf821867be806bf2d5ef379"
     },
     {
       "go_mod_sum": "h1:C0VNLEI/xvS/z/w7YIv9WhWsRA2r+ZZpUC4rHGQcBTQ=",
@@ -92,114 +92,114 @@
     },
     {
       "go_mod_sum": "h1:EMOoQa/jQV6yVOiSaz+vY4LT5Tqo8QDCT1okc+XebDk=",
-      "go_sum": "h1:/AbTjTi0m3FbFs3tykfYlMLG5ox8s8ymRSP++S8clIE=",
+      "go_sum": "h1:hZ0i4QVJW3YiPgw0GaYIpQtGcKziQPztLleaQmfWah0=",
       "info_sha256": "31d5750691ef4460b942fc3beeaf96c2e1c0d7266a80e090e315c55bf612f3fe",
       "info_time": "2026-12-23T03:31:00Z",
       "mod_sha256": "6e98dda487c605d9d0a4ec360b7415d440022df43bc61ee012af3372a3aa3842",
       "path": "github.com/yuyaiq/yuyaiq-backend-framework/core/postgres",
       "version": "v0.1.1-preview.1",
-      "zip_sha256": "c296825b38805e2cb5c0f2f04e4619449ac96b433f28d72507e326609a6bd112",
-      "source_sha": "c296825b38805e2cb5c0f2f04e4619449ac96b433f28d72507e326609a6bd112"
+      "zip_sha256": "34bdb5af7bc7084671fc1dd0a445c0346b8b6a1fa79d721f926e4c16e98562e7",
+      "source_sha": "34bdb5af7bc7084671fc1dd0a445c0346b8b6a1fa79d721f926e4c16e98562e7"
     },
     {
       "go_mod_sum": "h1:Eld1aaqauXM4OYz9JIVZujsYN2wxUogQJINsX++Km4A=",
-      "go_sum": "h1:yBAAeefJo7f1M+LtWsCdYmVe1VC/pE0gf1IWixLiF+o=",
+      "go_sum": "h1:pYXmZxgbqLaZckHVBQIFEH3FaKkH/tz5EYWow3KXHZE=",
       "info_sha256": "31d5750691ef4460b942fc3beeaf96c2e1c0d7266a80e090e315c55bf612f3fe",
       "info_time": "2026-12-23T03:31:00Z",
       "mod_sha256": "162c2ee4d2450c31b1262404aaad705aad53c3384f8664bc9102b825b0dbaa6d",
       "path": "github.com/yuyaiq/yuyaiq-backend-framework/oauthclient",
       "version": "v0.1.1-preview.1",
-      "zip_sha256": "5b4e23e4d20c719d3ef2806cfb6f4076641825797805430d0b7b51b23b5bc03d",
-      "source_sha": "5b4e23e4d20c719d3ef2806cfb6f4076641825797805430d0b7b51b23b5bc03d"
+      "zip_sha256": "291cfcd8e14bf85da7edb2af77ba3ecbf2f2ef141e5f46158c0eca9ebc168171",
+      "source_sha": "291cfcd8e14bf85da7edb2af77ba3ecbf2f2ef141e5f46158c0eca9ebc168171"
     },
     {
       "go_mod_sum": "h1:pGScFq3uIuYXHPyJsgf2VADRctMG/sLth/a20hzniPE=",
-      "go_sum": "h1:+NjFbA0CNpodzxvX0jecmOEwesvZQiOmVcqNHH/zcxA=",
+      "go_sum": "h1:yKKaQyux/8egwdQOGhEmxjucZv4H7ix9ihe0+WlRb2A=",
       "info_sha256": "31d5750691ef4460b942fc3beeaf96c2e1c0d7266a80e090e315c55bf612f3fe",
       "info_time": "2026-12-23T03:31:00Z",
       "mod_sha256": "e8c0b7ac0e3c169805bddc5128907bbd6e38ace396316b09828b24aafccf0547",
       "path": "github.com/yuyaiq/yuyaiq-backend-framework/bff",
       "version": "v0.1.1-preview.1",
-      "zip_sha256": "47b0262d918619354957c6733db07fc86cc8d9ce86d4e628ee3f146bc97edec4",
-      "source_sha": "47b0262d918619354957c6733db07fc86cc8d9ce86d4e628ee3f146bc97edec4"
+      "zip_sha256": "36a7312edd2dfc7be3698ea1de5efc7444b57f6832d7a08fd068fc335b3234bb",
+      "source_sha": "36a7312edd2dfc7be3698ea1de5efc7444b57f6832d7a08fd068fc335b3234bb"
     },
     {
       "go_mod_sum": "h1:6KdydKBSUFnw8Z6oJWTCiqT33XKZwhhyp3Rxlx0j0wM=",
-      "go_sum": "h1:UMMel0GNtjgDvlt9n6MeWdMTJ1Ylu1dmX5yhzUhMYoc=",
+      "go_sum": "h1:W3fg06fMXH9IY0roSnXTS6v5mI4p8AflGevvpSPXtXU=",
       "info_sha256": "31d5750691ef4460b942fc3beeaf96c2e1c0d7266a80e090e315c55bf612f3fe",
       "info_time": "2026-12-23T03:31:00Z",
       "mod_sha256": "87b26e40d79af81c36ecf38609f7535bcbbe73e0824fb954b7630fc41ff5d982",
       "path": "github.com/yuyaiq/yuyaiq-backend-framework/adapters/valkeybff",
       "version": "v0.1.1-preview.1",
-      "zip_sha256": "e1a61cf04c6db4855ff87fbd33d1186956800fa464063db37163492dee4a69b5",
-      "source_sha": "e1a61cf04c6db4855ff87fbd33d1186956800fa464063db37163492dee4a69b5"
+      "zip_sha256": "e37c5849fea299595562df090be247eaf05e8c408d772aef607b724c85db4462",
+      "source_sha": "e37c5849fea299595562df090be247eaf05e8c408d772aef607b724c85db4462"
     },
     {
       "go_mod_sum": "h1:KrNKxlhXYxRSX7kJ6JB8of6M6LXI7/rCwav0CHlHKpo=",
-      "go_sum": "h1:G483gsn8die7ADHHd8/YG2o38LPoVhpfhgGKZ5QGIFs=",
+      "go_sum": "h1:ElkHTmK0143t2FuHudZaCRCxAkt4MfclmrWogbSiEm0=",
       "info_sha256": "31d5750691ef4460b942fc3beeaf96c2e1c0d7266a80e090e315c55bf612f3fe",
       "info_time": "2026-12-23T03:31:00Z",
       "mod_sha256": "ae9dd0080dbcba02117c512c2f4b9e90d97d45806ea56456cc27bf96d07f6279",
       "path": "github.com/yuyaiq/yuyaiq-backend-framework/adapters/postgresbff",
       "version": "v0.1.1-preview.1",
-      "zip_sha256": "b00be5809ef73d80571fc9eeee1ab85f0c1dbcb053a021d5ae09e839218ed19f",
-      "source_sha": "b00be5809ef73d80571fc9eeee1ab85f0c1dbcb053a021d5ae09e839218ed19f"
+      "zip_sha256": "1ce0769a5db2d508d89fde07bb5002ebb685a514a1e03145d14a02a3a8011360",
+      "source_sha": "1ce0769a5db2d508d89fde07bb5002ebb685a514a1e03145d14a02a3a8011360"
     },
     {
       "go_mod_sum": "h1:cj6TPG1aDlQMP5jBh5h4ATiwDbIvMZP5QDanRVt0tl4=",
-      "go_sum": "h1:8pRqssNzz2+XyOK0jqzhe+CD3vuKG764JyI2PD450AY=",
+      "go_sum": "h1:csrkoDGtI5s8tQMy+vEjeiR9JlKEJgAlkPo3V72Xtt8=",
       "info_sha256": "31d5750691ef4460b942fc3beeaf96c2e1c0d7266a80e090e315c55bf612f3fe",
       "info_time": "2026-12-23T03:31:00Z",
       "mod_sha256": "415c15c81599d3724a6984d6197542cd0cc5fac5d80d160ee9945c2658944009",
       "path": "github.com/yuyaiq/yuyaiq-backend-framework/adapters/postgresaudit",
       "version": "v0.1.1-preview.1",
-      "zip_sha256": "0a09e06ea2bd1dc3e2b05c1c87d2f59f83b96692d23ad47a8bf78f8539e77609",
-      "source_sha": "0a09e06ea2bd1dc3e2b05c1c87d2f59f83b96692d23ad47a8bf78f8539e77609"
+      "zip_sha256": "3000783a35af426d08cf2ca871742076d91043f1eb5bdc4a4602c692a64455cf",
+      "source_sha": "3000783a35af426d08cf2ca871742076d91043f1eb5bdc4a4602c692a64455cf"
     },
     {
       "go_mod_sum": "h1:yBRyrZjEvLiwoVTf93yALO4BDnu6VCrUARCWzPuopfk=",
-      "go_sum": "h1:KsyKCuHBcZFPHuOInRgpyfmrdXkUf6HyGA9pMYmWMgE=",
+      "go_sum": "h1:vOsVlqlok+Eu7hOBGDPgD+kfT712sNGTWxEaBtjM1KI=",
       "info_sha256": "31d5750691ef4460b942fc3beeaf96c2e1c0d7266a80e090e315c55bf612f3fe",
       "info_time": "2026-12-23T03:31:00Z",
       "mod_sha256": "17bbe9aed0d4962b32b881bc3c1ffcddbbf3a00f21831f8d1d758bfd372d0a8b",
       "path": "github.com/yuyaiq/yuyaiq-backend-framework/adapters/postgresgrants",
       "version": "v0.1.1-preview.1",
-      "zip_sha256": "1f7ff31557a6ecb82ec5a82b1ee43fbc54675fa5bccb89108814ffc870a8ab84",
-      "source_sha": "1f7ff31557a6ecb82ec5a82b1ee43fbc54675fa5bccb89108814ffc870a8ab84"
+      "zip_sha256": "d84fc6489a0575ae90af78f280188af037f396fb3113b985dbd01517e2a57f28",
+      "source_sha": "d84fc6489a0575ae90af78f280188af037f396fb3113b985dbd01517e2a57f28"
     },
     {
       "go_mod_sum": "h1:jcUYQaxXJD576Vi1esd1uIpMW+ifcw54R53osA6JFvA=",
-      "go_sum": "h1:16ffvwueMGtGFLBM9PqibiqX0GdtPtekaiC7Bckb7fI=",
+      "go_sum": "h1:JaNvCSjvTNo/nA2M0dHTquzwnMVCF01sHrMMMa2C0l0=",
       "info_sha256": "31d5750691ef4460b942fc3beeaf96c2e1c0d7266a80e090e315c55bf612f3fe",
       "info_time": "2026-12-23T03:31:00Z",
       "mod_sha256": "005b68020d88028006bb60871fb842eb719bcf70d027b715d126fa588a9dbd7d",
       "path": "github.com/yuyaiq/yuyaiq-backend-framework/core/postgresjobs",
       "version": "v0.1.1-preview.1",
-      "zip_sha256": "eb3647f1d5299ba0f17afdaa73ecaa79a65efb2ed66b5bc055b3560821c26486",
-      "source_sha": "eb3647f1d5299ba0f17afdaa73ecaa79a65efb2ed66b5bc055b3560821c26486"
+      "zip_sha256": "2931cb21837065dede8a853ab20052c2a67daa21d2e6d7ec5e9a9c67ad9d8cff",
+      "source_sha": "2931cb21837065dede8a853ab20052c2a67daa21d2e6d7ec5e9a9c67ad9d8cff"
     },
     {
       "go_mod_sum": "h1:pWx0fZQXoxoW4XvAq+TS6ADvAuDu94r7HhqzWCPuAPk=",
-      "go_sum": "h1:ztD3gd/GkZ7zPHTdMt6bdlEtfRXDr0TmbrVhL7Q7jFw=",
+      "go_sum": "h1:74TUcsl0IYyXxbG/M5JulPulSjzXucxYC5LtDyybxCY=",
       "info_sha256": "31d5750691ef4460b942fc3beeaf96c2e1c0d7266a80e090e315c55bf612f3fe",
       "info_time": "2026-12-23T03:31:00Z",
       "mod_sha256": "13b814032f07bf2bf3bbd3ae6d57793d82127629586852c018f70441e74a83cb",
       "path": "github.com/yuyaiq/yuyaiq-backend-framework/core/postgresevents",
       "version": "v0.1.1-preview.1",
-      "zip_sha256": "df5dcc104fd59bdebe6bb651117a9a6f33f6902f31cd381ff4c0154f0d77a11e",
-      "source_sha": "df5dcc104fd59bdebe6bb651117a9a6f33f6902f31cd381ff4c0154f0d77a11e"
+      "zip_sha256": "cd662422f38a4525279fecb9deed59d935bda182938ce6da3fcf65218481dcd5",
+      "source_sha": "cd662422f38a4525279fecb9deed59d935bda182938ce6da3fcf65218481dcd5"
     }
   ],
   "cli": {
     "go_mod_sum": "h1:6kqmPpQBRuA3ozMc+D0/FG6pbU5wPDHT5mHad8qUrI8=",
-    "go_sum": "h1:TueK5+LCbGxRIEwonsLw5943YSB70sq70cXTU1KFILg=",
+    "go_sum": "h1:cbWmaxTngI40su166RvglaRkahmmCJaQ3l4kuHFmyvQ=",
     "info_sha256": "31d5750691ef4460b942fc3beeaf96c2e1c0d7266a80e090e315c55bf612f3fe",
     "info_time": "2026-12-23T03:31:00Z",
     "mod_sha256": "542c0b08a2047dc346de68b672b2561b59c90c365cf5a201b020f0db373a9e8d",
     "path": "github.com/yuyaiq/yuyaiq-backend-framework/tools/ybfctl",
     "version": "v0.1.1-preview.1",
-    "zip_sha256": "cc7045e9a39824211254b56f56550b1f1812c148728465644fc7d99a305f5967",
-    "source_sha": "cc7045e9a39824211254b56f56550b1f1812c148728465644fc7d99a305f5967"
+    "zip_sha256": "42087b25bed997158d5dbe0620f10425194a3dd02460a5246f06eb796f85ddff",
+    "source_sha": "42087b25bed997158d5dbe0620f10425194a3dd02460a5246f06eb796f85ddff"
   },
   "source_only_modules": [
     "examples/products-api",

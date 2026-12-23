@@ -1,4 +1,5 @@
 """Network-free negative and identity controls."""
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -108,6 +109,41 @@ class Controls(unittest.TestCase):
                     verify.checked("test-01", ["go"], root, {}, root)
                 printed.assert_called_once_with("test-01 diagnostic:",
                     "source diagnostic unavailable (raw output withheld)", flush=True)
+    def test_source_guard_exact_test_metadata_delta(self):
+        def blob(data):
+            return hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest()
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            baseline = {f"original-{i}": blob(b"original") for i in range(442)}
+            for name in baseline:
+                (root/name).write_bytes(b"original")
+            modified = {"original-0": blob(b"approved delta")}
+            added = {"new-test": blob(b"approved new")}
+            (root/"original-0").write_bytes(b"approved delta")
+            (root/"new-test").write_bytes(b"approved new")
+            def fake_git(*args):
+                if args[0] == "rev-parse":
+                    return verify.BASE_TREE.encode()
+                return ("\0".join(sorted(p.name for p in root.iterdir())) + "\0").encode()
+            with patch("verify.ROOT", root), patch("verify.git_paths", side_effect=lambda _: baseline.copy()), \
+                    patch("verify.git", side_effect=fake_git), \
+                    patch("verify.TEST_METADATA_MODIFIED", modified), patch("verify.TEST_ADDED", added):
+                verify.validate_source()
+                for name in ("original-0", "original-1", "new-test"):
+                    p = root/name
+                    before = p.read_bytes()
+                    p.write_bytes(b"unapproved")
+                    with self.assertRaises(AssertionError):
+                        verify.validate_source()
+                    p.write_bytes(before)
+                (root/"new-test").unlink()
+                with self.assertRaises(AssertionError):
+                    verify.validate_source()
+                (root/"new-test").write_bytes(b"approved new")
+                (root/"unauthorized").write_bytes(b"extra")
+                with self.assertRaises(AssertionError):
+                    verify.validate_source()
+
     def test_bom_order(self):
         bom=json.loads((verify.ROOT/"docs/distribution/public-module-bom.simulation.json").read_text())
         self.assertEqual([m["path"].removeprefix(verify.PREFIX) for m in bom["modules"]],list(release_gate.ORDER))
