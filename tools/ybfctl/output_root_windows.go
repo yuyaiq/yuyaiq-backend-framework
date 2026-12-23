@@ -227,6 +227,9 @@ func winPrivateSD(directory bool) (*windows.SECURITY_DESCRIPTOR, error) {
 	return windows.SecurityDescriptorFromString("D:P(A;" + flags + ";FA;;;" + u + ")(A;" + flags + ";FA;;;SY)(A;" + flags + ";FA;;;BA)")
 }
 func winOpenAt(parent *outputDir, name string, create, directory bool) (windows.Handle, error) {
+	return winOpenAtPolicy(parent, name, create, directory, false)
+}
+func winOpenAtPolicy(parent *outputDir, name string, create, directory, marker bool) (windows.Handle, error) {
 	s, e := windows.NewNTUnicodeString(name)
 	if e != nil {
 		return windows.InvalidHandle, e
@@ -256,8 +259,19 @@ func winOpenAt(parent *outputDir, name string, create, directory bool) (windows.
 			access |= windows.FILE_GENERIC_WRITE
 		}
 	}
+	share := uint32(winShare)
+	if marker {
+		if create {
+			// Only our exclusive provisional marker needs DELETE for native
+			// rename/disposition. Keep its no-delete lease.
+			access |= windows.DELETE
+		} else {
+			// Verification reads must share the held marker's DELETE access.
+			share |= windows.FILE_SHARE_DELETE
+		}
+	}
 	var h windows.Handle
-	e = windows.NtCreateFile(&h, access, &oa, &windows.IO_STATUS_BLOCK{}, nil, attrs, winShare, disposition, options, 0, 0)
+	e = windows.NtCreateFile(&h, access, &oa, &windows.IO_STATUS_BLOCK{}, nil, attrs, share, disposition, options, 0, 0)
 	runtime.KeepAlive(sd)
 	runtime.KeepAlive(s)
 	runtime.KeepAlive(parent)
@@ -362,4 +376,53 @@ func checkOutputFile(f *os.File, parent *outputDir) error {
 		return errUnsafeChild
 	}
 	return winDACL(h, true, false, true)
+}
+
+func openOutputMarker(parent *outputDir, name string, create bool) (*os.File, error) {
+	if !safeOutputComponent(name) {
+		return nil, errUnsafeChild
+	}
+	h, e := winOpenAtPolicy(parent, name, create, false, true)
+	if e != nil {
+		return nil, e
+	}
+	f := os.NewFile(uintptr(h), name)
+	if e = checkOutputFile(f, parent); e != nil {
+		f.Close()
+		return nil, e
+	}
+	return f, nil
+}
+
+// Native FILE_RENAME_INFORMATION with ReplaceIfExists=0. The relative target
+// is a fixed simple component in the held destination; no path fallback.
+type winMarkerRename struct {
+	replace byte
+	root    windows.Handle
+	length  uint32
+	name    [32]uint16
+}
+
+func commitOutputMarker(marker *outputFile) error {
+	info := winMarkerRename{root: windows.Handle(marker.parent.file.Fd())}
+	name, e := windows.UTF16FromString(completionName)
+	if e != nil || len(name) > len(info.name) {
+		return errUnsafeChild
+	}
+	copy(info.name[:], name)
+	info.length = uint32((len(name) - 1) * 2)
+	e = windows.NtSetInformationFile(windows.Handle(marker.f.Fd()), &windows.IO_STATUS_BLOCK{}, (*byte)(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)), windows.FileRenameInformation)
+	runtime.KeepAlive(marker)
+	return winMapError(e)
+}
+func removeOutputMarker(marker *outputFile) error {
+	if e := marker.checkIdentity(); e != nil {
+		return e
+	}
+	// Delete only the exact held provisional file; closing it completes
+	// disposition. No canonical-name/path deletion, even on error.
+	disposition := byte(1)
+	e := windows.NtSetInformationFile(windows.Handle(marker.f.Fd()), &windows.IO_STATUS_BLOCK{}, &disposition, 1, windows.FileDispositionInformation)
+	runtime.KeepAlive(marker)
+	return e
 }

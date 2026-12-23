@@ -213,3 +213,117 @@ func TestSecureOutputRejectLinksAndSubstitution(t *testing.T) {
 		t.Fatal("denied substitution changed held object", e)
 	}
 }
+
+func TestSecureOutputMarkerFaults(t *testing.T) {
+	injected := errors.New("deterministic marker I/O failure")
+	cases := []struct {
+		name, phase                 string
+		faults                      func(context.CancelFunc, *outputDir) *markerFaults
+		want, sentinel, provisional bool
+	}{
+		{"partial-write", "marker write", func(_ context.CancelFunc, _ *outputDir) *markerFaults {
+			return &markerFaults{write: func(f *os.File, b []byte) (int, error) {
+				n, e := f.Write(b[:1])
+				if e != nil {
+					return n, e
+				}
+				return n, injected
+			}}
+		}, false, false, false},
+		{"sync", "marker sync", func(_ context.CancelFunc, _ *outputDir) *markerFaults {
+			return &markerFaults{sync: func(*os.File) error { return injected }}
+		}, false, false, false},
+		{"readback", "marker readback", func(_ context.CancelFunc, _ *outputDir) *markerFaults {
+			return &markerFaults{readback: func(*outputFile) error { return injected }}
+		}, false, false, false},
+		{"cancel", "context canceled", func(cancel context.CancelFunc, _ *outputDir) *markerFaults {
+			return &markerFaults{beforeCommit: cancel}
+		}, false, false, false},
+		{"collision", "marker commit", func(_ context.CancelFunc, d *outputDir) *markerFaults {
+			return &markerFaults{beforeCommit: func() {
+				f, e := openOutputFile(d, completionName, true)
+				if e != nil {
+					panic(e)
+				}
+				if _, e = f.Write([]byte("sentinel")); e != nil {
+					panic(e)
+				}
+				if e = f.Close(); e != nil {
+					panic(e)
+				}
+			}}
+		}, false, true, false},
+		{"rename", "marker commit", func(_ context.CancelFunc, _ *outputDir) *markerFaults {
+			return &markerFaults{commit: func(*outputFile) error { return injected }}
+		}, false, false, false},
+		{"cleanup", "marker provisional cleanup", func(_ context.CancelFunc, _ *outputDir) *markerFaults {
+			return &markerFaults{sync: func(*os.File) error { return injected }, cleanup: func(*outputFile) error { return injected }}
+		}, false, false, true},
+		{"commit", "", func(cancel context.CancelFunc, _ *outputDir) *markerFaults {
+			return &markerFaults{commit: func(m *outputFile) error { e := commitOutputMarker(m); cancel(); return e }}
+		}, true, false, false},
+		{"ambiguous-reconciled", "", func(_ context.CancelFunc, _ *outputDir) *markerFaults {
+			return &markerFaults{commit: func(m *outputFile) error {
+				if e := commitOutputMarker(m); e != nil {
+					return e
+				}
+				return injected
+			}}
+		}, true, false, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r, base := testOutputRoot(t)
+			d, e := r.reserve("app", nil)
+			if e != nil {
+				t.Fatal(e)
+			}
+			defer d.close()
+			outside := filepath.Join(base, "sentinel")
+			if e = os.WriteFile(outside, []byte("outside"), 0600); e != nil {
+				t.Fatal(e)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			marker := []byte("{\"complete\":true}\n")
+			e = publishSecureOutputWithFaults(ctx, r, d, map[string][]byte{"payload": []byte("payload"), completionName: marker}, nil, tc.faults(cancel, d))
+			if tc.want {
+				if e != nil {
+					t.Fatal(e)
+				}
+			} else if e == nil || !strings.Contains(e.Error(), tc.phase) {
+				t.Fatalf("expected %s, got %v", tc.phase, e)
+			}
+			if tc.name == "cleanup" && !strings.Contains(e.Error(), "marker sync") {
+				t.Fatal("original failure lost", e)
+			}
+			b, e := os.ReadFile(filepath.Join(base, "app", completionName))
+			switch {
+			case tc.want:
+				if e != nil || string(b) != string(marker) {
+					t.Fatal("committed marker not exact", e)
+				}
+			case tc.sentinel:
+				if e != nil || string(b) != "sentinel" {
+					t.Fatal("existing canonical marker overwritten", e)
+				}
+			default:
+				if !os.IsNotExist(e) {
+					t.Fatal("failed operation left canonical marker", e)
+				}
+			}
+			b, e = os.ReadFile(outside)
+			if e != nil || string(b) != "outside" {
+				t.Fatal("outside sentinel changed", e)
+			}
+			b, e = os.ReadFile(filepath.Join(base, "app", "payload"))
+			if e != nil || string(b) != "payload" {
+				t.Fatal("payload changed", e)
+			}
+			left, e := filepath.Glob(filepath.Join(base, "app", ".ybf-marker-*"))
+			if e != nil || ((len(left) == 1) != tc.provisional) || len(left) > 1 {
+				t.Fatal("provisional cleanup state unexpected", len(left), e)
+			}
+		})
+	}
+}

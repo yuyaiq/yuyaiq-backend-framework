@@ -11,33 +11,34 @@ concurrency:
   group: ybf-ci-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  mount-preflight:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     steps:
-      - name: Read-only Linux mount boundary preflight
-        shell: bash
-        run: |
-          python3 - <<'PY'
-          import os, pathlib, tempfile
-          def identity(path):
-              fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-              try:
-                  dev = os.fstat(fd).st_dev
-                  with open(f"/proc/self/fdinfo/{fd}") as f:
-                      mount = next(x.split()[1] for x in f if x.startswith("mnt_id:"))
-                  return dev, mount
-              finally:
-                  os.close(fd)
-          def check(label, path):
-              p = pathlib.Path(path)
-              chain = list(reversed([p, *p.parents]))
-              ids = [identity(x) for x in chain]
-              same = all(a == b for a, b in zip(ids, ids[1:]))
-              print(f"{label} components={len(ids)} all_adjacent_same_mount={same}")
-              return same
-          with tempfile.TemporaryDirectory(prefix="ybf-boundary-preflight-") as output:
-              assert check("PYTHON_GO_DEFAULT_TEMP", output), "default private output root crosses a mount"
-          check("RUNNER_TEMP", os.environ["RUNNER_TEMP"])
-          check("WORKSPACE", os.environ["GITHUB_WORKSPACE"])
-          PY
+      - name: Preserve Git bytes on both platforms
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6 verified
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6 verified
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Native Secure Output Root focused regression
+        working-directory: tools/ybfctl
+        env:
+          GOENV: 'off'
+          GOWORK: 'off'
+          GOTOOLCHAIN: local
+          GOTELEMETRY: 'off'
+          GOPROXY: https://proxy.golang.org
+          GOPRIVATE: github.com/yuyaiq,github.com/jdvillanuevavillalobos
+          GONOPROXY: github.com/yuyaiq,github.com/jdvillanuevavillalobos
+          GONOSUMDB: github.com/yuyaiq,github.com/jdvillanuevavillalobos
+          GOVCS: '*:off'
+        run: go test -mod=readonly -count=1 -run '^TestSecureOutput' -v .

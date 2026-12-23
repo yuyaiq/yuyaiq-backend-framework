@@ -14,12 +14,13 @@ import (
 )
 
 var (
-	errUnsafeRoot         = errors.New("use a private, non-symlink output root")
-	errRootChanged        = errors.New("output root replaced")
-	errDestinationExists  = errors.New("destination already exists")
-	errDestinationChanged = errors.New("destination was replaced")
-	errUnsafeChild        = errors.New("unsafe output directory")
-	errUnsupportedRoot    = errors.New("secure output root unsupported on this platform or filesystem")
+	errUnsafeRoot           = errors.New("use a private, non-symlink output root")
+	errRootChanged          = errors.New("output root replaced")
+	errDestinationExists    = errors.New("destination already exists")
+	errDestinationChanged   = errors.New("destination was replaced")
+	errUnsafeChild          = errors.New("unsafe output directory")
+	errMarkerOutcomeUnknown = errors.New("completion marker outcome unknown; preserve output for reconciliation")
+	errUnsupportedRoot      = errors.New("secure output root unsupported on this platform or filesystem")
 )
 
 // Each platform supplies directory-relative, no-follow opens and verifies the
@@ -301,13 +302,21 @@ type outputFile struct {
 	parent   *outputDir
 	name     string
 	expected []byte
+	marker   bool
 }
 
-func (f *outputFile) check() error {
+func (f *outputFile) checkIdentity() error {
+	return f.checkIdentityAt(f.name)
+}
+func (f *outputFile) checkIdentityAt(name string) error {
 	if e := checkOutputFile(f.f, f.parent); e != nil {
 		return e
 	}
-	current, e := openOutputFile(f.parent, f.name, false)
+	open := openOutputFile
+	if f.marker {
+		open = openOutputMarker
+	}
+	current, e := open(f.parent, name, false)
 	if e != nil {
 		return errDestinationChanged
 	}
@@ -317,7 +326,16 @@ func (f *outputFile) check() error {
 	if ae != nil || be != nil || !os.SameFile(a, b) {
 		return errDestinationChanged
 	}
-	if _, e = f.f.Seek(0, io.SeekStart); e != nil {
+	return nil
+}
+func (f *outputFile) check() error {
+	if e := f.checkIdentity(); e != nil {
+		return e
+	}
+	return f.checkBytes()
+}
+func (f *outputFile) checkBytes() error {
+	if _, e := f.f.Seek(0, io.SeekStart); e != nil {
 		return e
 	}
 	bts, e := io.ReadAll(io.LimitReader(f.f, int64(len(f.expected))+1))
@@ -327,7 +345,122 @@ func (f *outputFile) check() error {
 	return nil
 }
 
-// All payloads are verified before the exclusive completion-marker creation.
+const completionName = "generation.json"
+
+// Test-only per-invocation failure seams, nil in production. Every real
+// operation remains mandatory unless a deterministic test injects failure.
+type markerFaults struct {
+	write        func(*os.File, []byte) (int, error)
+	sync         func(*os.File) error
+	readback     func(*outputFile) error
+	beforeCommit func()
+	commit       func(*outputFile) error
+	cleanup      func(*outputFile) error
+}
+
+func publishCompletion(ctx context.Context, r *secureOutputRoot, d *outputDir, data []byte, checkPayload func() error, faults *markerFaults) (err error) {
+	var token [16]byte
+	if _, e := rand.Read(token[:]); e != nil {
+		return e
+	}
+	name := ".ybf-marker-" + hex.EncodeToString(token[:])
+	f, e := openOutputMarker(d, name, true)
+	if e != nil {
+		return fmt.Errorf("marker create: %w", e)
+	}
+	m := &outputFile{f: f, parent: d, name: name, expected: data, marker: true}
+	committed, ambiguous := false, false
+	defer func() {
+		if !committed && !ambiguous {
+			var ce error
+			if r.check() != nil || d.check() != nil {
+				ce = errDestinationChanged
+			} else if faults != nil && faults.cleanup != nil {
+				ce = faults.cleanup(m)
+			} else {
+				ce = removeOutputMarker(m)
+			}
+			if ce != nil {
+				err = errors.Join(err, fmt.Errorf("marker provisional cleanup: %w", ce))
+			}
+		}
+		ce := f.Close()
+		if !committed && ce != nil {
+			err = errors.Join(err, fmt.Errorf("marker close: %w", ce))
+		}
+	}()
+	write := f.Write
+	if faults != nil && faults.write != nil {
+		write = func(b []byte) (int, error) { return faults.write(f, b) }
+	}
+	n, e := write(data)
+	if e != nil {
+		return fmt.Errorf("marker write: %w", e)
+	}
+	if n != len(data) {
+		return fmt.Errorf("marker write: %w", io.ErrShortWrite)
+	}
+	sync := f.Sync
+	if faults != nil && faults.sync != nil {
+		sync = func() error { return faults.sync(f) }
+	}
+	if e = sync(); e != nil {
+		return fmt.Errorf("marker sync: %w", e)
+	}
+	if faults != nil && faults.readback != nil {
+		if e = faults.readback(m); e != nil {
+			return fmt.Errorf("marker readback: %w", e)
+		}
+	}
+	if e = m.check(); e != nil {
+		return fmt.Errorf("marker readback: %w", e)
+	}
+	if faults != nil && faults.beforeCommit != nil {
+		faults.beforeCommit()
+	}
+	if e = ctx.Err(); e != nil {
+		return e
+	}
+	if e = checkPayload(); e != nil {
+		return e
+	}
+	if e = m.check(); e != nil {
+		return fmt.Errorf("marker precommit: %w", e)
+	}
+	if e = ctx.Err(); e != nil {
+		return e
+	}
+	commit := commitOutputMarker
+	if faults != nil && faults.commit != nil {
+		commit = faults.commit
+	}
+	if e = commit(m); e == nil {
+		committed = true
+		return nil
+	}
+	// Native collision is determinate: no replacement is permitted.
+	if errors.Is(e, fs.ErrExist) {
+		return fmt.Errorf("marker commit: %w", e)
+	}
+	// A returned error may be ambiguous. Only a matching held object at the
+	// canonical name with verified bytes proves publication. Never delete
+	// canonical or unknown objects, and distinguish unknown from failure.
+	if m.checkIdentityAt(completionName) == nil {
+		if m.checkBytes() == nil {
+			committed = true
+			return nil
+		}
+		ambiguous = true
+		return errors.Join(errMarkerOutcomeUnknown, e)
+	}
+	if m.checkIdentity() == nil {
+		return fmt.Errorf("marker commit: %w", e)
+	}
+	ambiguous = true
+	return errors.Join(errMarkerOutcomeUnknown, e)
+}
+
+// All payloads are verified before the exclusive provisional marker creation.
 // Partial owned output is deliberately preserved on failed/cancelled writes,
 // never marked complete. This is not an atomic filesystem transaction.
 func publishSecureOutput(ctx context.Context, r *secureOutputRoot, d *outputDir, contents map[string][]byte) error {
@@ -336,6 +469,9 @@ func publishSecureOutput(ctx context.Context, r *secureOutputRoot, d *outputDir,
 
 // The optional barrier is internal to deterministic regression tests.
 func publishSecureOutputWith(ctx context.Context, r *secureOutputRoot, d *outputDir, contents map[string][]byte, beforeMarker func()) error {
+	return publishSecureOutputWithFaults(ctx, r, d, contents, beforeMarker, nil)
+}
+func publishSecureOutputWithFaults(ctx context.Context, r *secureOutputRoot, d *outputDir, contents map[string][]byte, beforeMarker func(), faults *markerFaults) error {
 	if e := r.check(); e != nil {
 		return e
 	}
@@ -440,25 +576,17 @@ func publishSecureOutputWith(ctx context.Context, r *secureOutputRoot, d *output
 			return e
 		}
 	}
-	// Completion is the commit point. No further payload mutation follows it.
-	n := len(files)
-	e := write("generation.json", marker)
-	if e != nil && len(files) > n {
-		// A failed marker write must not leave a valid marker. Only remove
-		// our own newly-created marker from the still-verified destination.
-		m := files[len(files)-1]
-		current, ce := openOutputFile(d, "generation.json", false)
-		owned := false
-		if ce == nil {
-			a, ae := m.f.Stat()
-			b, be := current.Stat()
-			owned = ae == nil && be == nil && os.SameFile(a, b)
-			current.Close()
+	// All checks and marker I/O precede the sole canonical-name commit.
+	// No ordinary failure (including cancellation) is reported after success.
+	return publishCompletion(ctx, r, d, marker, func() error {
+		if e := check(); e != nil {
+			return e
 		}
-		m.f.Close()
-		if owned && r.check() == nil && d.check() == nil {
-			_ = r.anchor.Remove(d.name + "/generation.json")
+		for _, f := range files {
+			if e := f.check(); e != nil {
+				return e
+			}
 		}
-	}
-	return e
+		return nil
+	}, faults)
 }

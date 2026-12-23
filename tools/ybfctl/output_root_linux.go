@@ -114,6 +114,9 @@ func openOutputChain(path string) (chain []*outputDir, err error) {
 			return chain, e
 		}
 		chain = append(chain, child)
+		if !sameVolume(child.id, parent.id) {
+			return chain, errUnsupportedRoot
+		}
 	}
 	if e := linuxLocal(chain[len(chain)-1].file); e != nil {
 		return chain, e
@@ -175,4 +178,19 @@ func checkOutputFile(f *os.File, parent *outputDir) error {
 		return errUnsupportedRoot
 	}
 	return nil
+}
+
+// Marker creation and re-opening use the same native no-follow file policy.
+func openOutputMarker(parent *outputDir, name string, create bool) (*os.File, error) {
+	return openOutputFile(parent, name, create)
+}
+func commitOutputMarker(marker *outputFile) error {
+	fd := int(marker.parent.file.Fd())
+	return unix.Renameat2(fd, marker.name, fd, completionName, unix.RENAME_NOREPLACE)
+}
+func removeOutputMarker(marker *outputFile) error {
+	if e := marker.checkIdentity(); e != nil {
+		return e
+	}
+	return unix.Unlinkat(int(marker.parent.file.Fd()), marker.name, 0)
 }

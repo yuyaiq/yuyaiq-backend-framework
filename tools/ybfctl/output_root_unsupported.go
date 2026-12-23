@@ -11,3 +11,7 @@ func checkOutputDir(*outputDir, bool, bool) error                  { return errU
 func openOutputChild(*outputDir, string, bool) (*outputDir, error) { return nil, errUnsupportedRoot }
 func openOutputFile(*outputDir, string, bool) (*os.File, error)    { return nil, errUnsupportedRoot }
 func checkOutputFile(*os.File, *outputDir) error                   { return errUnsupportedRoot }
+
+func openOutputMarker(*outputDir, string, bool) (*os.File, error) { return nil, errUnsupportedRoot }
+func commitOutputMarker(*outputFile) error                        { return errUnsupportedRoot }
+func removeOutputMarker(*outputFile) error                        { return errUnsupportedRoot }
