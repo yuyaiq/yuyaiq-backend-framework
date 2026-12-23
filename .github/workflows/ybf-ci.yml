@@ -29,16 +29,16 @@ jobs:
         with:
           go-version: '1.27.5'
           cache: false
-      - name: Native Secure Output Root focused regression
-        working-directory: tools/ybfctl
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6 verified
+        with:
+          python-version: '3.13'
+      - name: Verify fail-closed controls
         env:
           GOENV: 'off'
           GOWORK: 'off'
           GOTOOLCHAIN: local
           GOTELEMETRY: 'off'
-          GOPROXY: https://proxy.golang.org
-          GOPRIVATE: github.com/yuyaiq,github.com/jdvillanuevavillalobos
-          GONOPROXY: github.com/yuyaiq,github.com/jdvillanuevavillalobos
-          GONOSUMDB: github.com/yuyaiq,github.com/jdvillanuevavillalobos
-          GOVCS: '*:off'
-        run: go test -mod=readonly -count=1 -run '^TestSecureOutput' -v .
+        run: python -B scripts/ci/test_controls.py
+
+      - name: Execute private CI
+        run: python -B scripts/ci/verify.py
