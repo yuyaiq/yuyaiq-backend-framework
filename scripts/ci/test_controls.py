@@ -60,7 +60,8 @@ class Controls(unittest.TestCase):
         self.assertIn("contents: read",ci)
         self.assertIn("persist-credentials: false",ci)
         self.assertIn("windows-2025",ci)
-        self.assertIn("ubuntu-24.04",ci)
+        self.assertIn("temporary Windows diagnosis",ci)
+        self.assertIn("--focused-windows",ci)
         self.assertNotIn("pull_request_target",ci)
     def test_timeout_is_sanitized(self):
         with tempfile.TemporaryDirectory() as d, patch("verify.subprocess.run",
@@ -108,6 +109,18 @@ class Controls(unittest.TestCase):
                     verify.checked("test-01", ["go"], root, {}, root)
                 printed.assert_called_once_with("test-01 diagnostic:",
                     "source diagnostic unavailable (raw output withheld)", flush=True)
+    def test_focus_marker_bounded(self):
+        good = b"client_test.go:132: YBF_FOCAL_CORE local=2 outside=0 events=2 redirect=true response=true secret=false duration_ns=0\n"
+        self.assertEqual(verify.focal_summary(good, True),
+            ["core YBF_FOCAL_CORE local=2 outside=0 events=2 redirect=true response=true secret=false duration_ns=0"])
+        self.assertEqual(verify.focal_summary(good.rstrip()+b" private-value", True), [])
+        self.assertEqual(verify.focal_summary(b"unexpected reuse: 9 calls 2 connections\n", False),
+            ["httpsecurity reuse calls=9 connections=2"])
+    def test_focus_preserves_assertion(self):
+        original = (verify.ROOT/"core/svchttp/client_test.go").read_bytes()
+        updated = verify.core_instrument(original)
+        self.assertEqual(updated.replace(verify.CORE_INSTRUMENT,b""), original)
+        self.assertEqual(updated.count(verify.CORE_ANCHOR),1)
     def test_bom_order(self):
         bom=json.loads((verify.ROOT/"docs/distribution/public-module-bom.simulation.json").read_text())
         self.assertEqual([m["path"].removeprefix(verify.PREFIX) for m in bom["modules"]],list(release_gate.ORDER))
