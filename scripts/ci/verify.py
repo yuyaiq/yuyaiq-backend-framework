@@ -27,8 +27,8 @@ FORMAT_EXCEPTION = {"adapters/valkeybff/backend.go": "14496e8e0db68287adc7d14c5d
 SECRET = re.compile(rb"(?:(?:github_pat_|gh[pousr]_)[A-Za-z0-9_]{30,}|(?:AKIA|ASIA)[A-Z0-9]{16}|npm_[A-Za-z0-9]{30,}|-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----)")
 PATH = re.compile(r"/[A-Za-z0-9!._~+/-]+/(?:@latest|@v/(?:list|[A-Za-z0-9!._~+\-]+\.(?:info|mod|zip)))")
 
-# Exact PO-authorized test and preview metadata delta from BASE. No production
-# behavior or dependency versions changed; every unchanged baseline blob stays exact.
+# Exact PO-authorized tests, CLI native output policy, and preview metadata delta.
+# All unchanged original source blobs remain exact; 17 library artifacts are preserved.
 TEST_METADATA_MODIFIED = {
     "adapters/httpsecurity/adapter_test.go": "d74b45c911586846d0f4dd6444f8553fec5a6c7b",
     "adapters/httpsecurity/go.sum": "6c93beab9e8019b04d932fcd374482a361981b4d",
@@ -46,11 +46,16 @@ TEST_METADATA_MODIFIED = {
     "core/postgresevents/go.sum": "ecd18e7c63e927076977733076d77c6f243e13d7",
     "core/postgresjobs/go.sum": "ecd18e7c63e927076977733076d77c6f243e13d7",
     "core/svchttp/client_test.go": "033ab5c6635eed15bddc5f4a3f2665fbe7027aa3",
-    "docs/distribution/public-module-bom.simulation.json": "8024aeffd64f69f6a7d4fef55e5cab88aa641b92",
+    "docs/distribution/public-module-bom.simulation.json": "432bcdf8c1d220d35edee8a81e05d2bc408144fe",
+    "docs/distribution/third-party-licenses.json": "ab325e59bc7f0650f2813a972c00e224d5ea4f36",
     "examples/products-api/go.sum": "fe2e4efd999a261b9253ce061437262a9f3afcd7",
     "oauthclient/go.sum": "6c93beab9e8019b04d932fcd374482a361981b4d",
     "oauthclient/operations_test.go": "fea37e9c6f2957c2e82bf11a25e925876ab3247b",
+    "tools/ybfctl/backend_generate.go": "443f7e31c0db411bca552f7333f6174c3e61d485",
+    "tools/ybfctl/backend_test.go": "2ec348b407344e166653b09d455d5ffc75a81e1c",
+    "tools/ybfctl/go.mod": "d4cbb999d69ecd9ca293c4c8d8519bc86b2247fd",
     "tools/ybfctl/public_mode.go": "275d4107532aeb2c5b7594918517a4fa18757ad0",
+    "tools/ybfctl/worker.go": "3fc3518b6d40cb9e0aca9e24df9da470264b83cd",
 }
 TEST_ADDED = {
     "adapters/httpsecurity/credential_linux_test.go": "50fca6383d0e6fd2c543cbfb5beacbfb4cd07c23",
@@ -61,6 +66,14 @@ TEST_ADDED = {
     "core/postgres/file_password_linux_test.go": "5cc67c4dd4456e49f65c5660471ab3c1ddeadbad",
     "core/postgres/file_password_unsupported_test.go": "113ace2d9125dceb8b61fd43427bdc5852ed7296",
     "core/secureconfig/secret_unsupported_test.go": "6d019dfd94879884ad46b03c02c47bd2d67c511b",
+    "tools/ybfctl/go.sum": "bd039cc54062f7f3d758a93c4f1e12d279b6277a",
+    "tools/ybfctl/output_root.go": "56a111eb7e1afe3f4ee8cde66d38de1a83a1c540",
+    "tools/ybfctl/output_root_linux.go": "3ff7c63cee6f300a8fc3113ad020ef1dfa525259",
+    "tools/ybfctl/output_root_linux_test.go": "ce717411df7a7b62efe85923bd52cabb79a1ae4e",
+    "tools/ybfctl/output_root_test.go": "60a7941391f496b83b621023d998f787f859801a",
+    "tools/ybfctl/output_root_unsupported.go": "dce9cb33341e0cccbc2e9cebb5e4f9b6f7ceaca4",
+    "tools/ybfctl/output_root_windows.go": "400ad6d18f76d853f816ed495a1459c3a82d96c1",
+    "tools/ybfctl/output_root_windows_test.go": "59164a554fbb5c1299150a1a476fbd678e5395a3",
 }
 
 def sha(data):
@@ -102,7 +115,7 @@ def validate_source():
             assert p.is_file() and not p.is_symlink(), "unexpected candidate file type"
             assert not SECRET.search(p.read_bytes()), "bounded credential pattern detected"
             additions += 1
-    print(f"Approved source: {442-len(TEST_METADATA_MODIFIED)} unchanged baseline blobs; {len(TEST_METADATA_MODIFIED)} exact modified and {len(TEST_ADDED)} exact added test/metadata blobs; {additions} CI additions; bounded credential scan PASS", flush=True)
+    print(f"Approved source: {442-len(TEST_METADATA_MODIFIED)} unchanged baseline blobs; {len(TEST_METADATA_MODIFIED)} exact modified and {len(TEST_ADDED)} exact added authorized source blobs; {additions} CI additions; bounded credential scan PASS", flush=True)
     return paths
 
 def route(path, proxy):
@@ -158,7 +171,10 @@ def module_test_failure(stdout, module):
              if (m := re.match(r"func (Test[A-Za-z0-9_]+)\(", line))}
     phrases = (
         "Access is denied", "Permission denied", "file name too long",
-        "A required privilege is not held by the client", "privilege not held",
+        "use a private, non-symlink output root", "secure output root unsupported on this platform or filesystem",
+        "unsafe output directory", "output root replaced", "destination was replaced", "valid private native directory rejected",
+        "private Linux root rejected", "read-only ACL rejected", "drive spelling alias rejected", "exclusive output creation failed",
+        "The parameter is incorrect", "destination is not empty", "destination already exists", "junction fixture failed",
         "The directory name is invalid", "not supported on this platform",
         "The parameter is incorrect", "invalid argument", "no space left on device",
         "not enough space on the disk", "resource temporarily unavailable",
@@ -215,7 +231,7 @@ def checked(label, args, cwd, env, logs, stdin=None):
     print(label + ": PASS", flush=True)
     return proc.stdout
 
-def run(output, reuse_cache=None, reuse_buildcache=None, diagnostic_os=False):
+def run(output, reuse_cache=None, reuse_buildcache=None, cli_native=False):
     logs = output / "logs"
     logs.mkdir()
     proxy = output / "proxy"
@@ -271,31 +287,37 @@ def run(output, reuse_cache=None, reuse_buildcache=None, diagnostic_os=False):
             out = checked(f"consumer-download-{i+1:02}", ["go","mod","download","-json",r["path"]+"@"+VERSION], consumer, env, logs)
             got = json.loads(out)
             assert got["Sum"] == r["go_sum"] and got["GoModSum"] == r["go_mod_sum"]
-        if diagnostic_os:
-            assert os.name == "nt", "Windows diagnostic only"
-            module = ROOT/"tools/ybfctl"
-            test_path = module/"worker_test.go"
-            original = test_path.read_bytes()
-            source = original.decode("utf-8")
-            before = "\tif _, e = generateWorker(context.Background(), p, root, root); e == nil || !strings.Contains(e.Error(), \"already exists\") {\n"
-            after = "\t_, e = generateWorker(context.Background(), p, root, root)\n\trootInfo, rootErr := os.Lstat(root)\n\trootAbs, absErr := filepath.Abs(root)\n\trootCanonical, canonicalErr := filepath.EvalSymlinks(rootAbs)\n\tmode := uint32(0)\n\tisDir := false\n\tif rootErr == nil { mode = uint32(rootInfo.Mode().Perm()); isDir = rootInfo.IsDir() }\n\tcategory := \"OTHER\"\n\tif e == nil { category = \"NIL\" } else if e.Error() == \"use a private, non-symlink output root\" { category = \"PRIVATE_ROOT\" } else if e.Error() == \"destination already exists\" { category = \"DESTINATION_EXISTS\" } else if e.Error() == \"destination is not empty\" { category = \"DESTINATION_NOT_EMPTY\" }\n\tentries, entriesErr := os.ReadDir(actual)\n\tt.Logf(\"YBF_WORKER_ROOT_DIAG mode=%03o group_other_write=%t is_dir=%t canonical_equal=%t category=%s destination_empty=%t\", mode, mode&0022 != 0, isDir, absErr == nil && canonicalErr == nil && rootAbs == rootCanonical, category, entriesErr == nil && len(entries) == 0)\n\tif e == nil || !strings.Contains(e.Error(), \"already exists\") {\n"
-            assert source.count(before) == 1, "unexpected test source"
-            try:
-                test_path.write_bytes(source.replace(before, after, 1).encode("utf-8"))
-                proc = subprocess.run(["go","test","-v","-short","-count=1","-mod=readonly","-run","^TestWorkerUnsafeTargets$","."], cwd=module, env=env,
-                                      stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=300)
-                (logs/"worker-root-diagnostic.log").write_bytes(proc.stdout)
-                pattern = r"YBF_WORKER_ROOT_DIAG mode=[0-7]{3} group_other_write=(?:true|false) is_dir=(?:true|false) canonical_equal=(?:true|false) category=(?:OTHER|NIL|PRIVATE_ROOT|DESTINATION_EXISTS|DESTINATION_NOT_EMPTY) destination_empty=(?:true|false)"
-                markers = [m.group(0) for m in re.finditer(pattern, proc.stdout.decode("utf-8",errors="replace"))]
-                for marker in markers:
-                    print(marker, flush=True)
-                print("WORKER_ROOT_FOCUSED exit="+str(proc.returncode)+" markers="+str(len(markers))+"; NOT FULL CI",flush=True)
-            finally:
-                test_path.write_bytes(original)
-                validate_source()
-            assert len(markers)==1, "missing exact bounded diagnostic"
-            if proc.returncode:
-                raise RuntimeError("worker root diagnostic reproduced failure")
+        if cli_native:
+            assert os.name == "nt", "Windows CLI native diagnostic only"
+            cli_source = ROOT/"tools/ybfctl"
+            checked("test-18", ["go","test","-v","-short","-count=1","-mod=readonly","./..."], cli_source, env, logs)
+            env["GOBIN"] = str(output/"bin")
+            (output/"bin").mkdir()
+            cli = output/"bin"/("ybfctl"+suffix)
+            checked("cli-install",["go","install",bom["cli"]["path"]+"@"+VERSION],consumer,env,logs)
+            for name,mode,fixture in [("base","backend","backend-fixtures/supplier.json"),
+                 ("otel","backend","backend-fixtures/supplier-otel.json"),("worker","worker","worker-fixtures/inventory.json")]:
+                destination=output/name
+                destination.mkdir()
+                try:
+                    checked("generate-"+name,[cli,mode,"generate-public",destination,proxy],consumer,env,logs,
+                        (ROOT/"tools/ybfctl"/fixture).read_bytes())
+                except RuntimeError:
+                    raw=(logs/("generate-"+name+".log")).read_bytes().decode("utf-8",errors="replace")
+                    for phrase in ("use a private, non-symlink output root","secure output root unsupported on this platform or filesystem",
+                                   "unsafe output directory","output root replaced","destination was replaced","exclusive output creation failed",
+                                   "publish interrupted","invalid output root","destination already exists"):
+                        if phrase in raw:
+                            print("generate-"+name+" diagnostic: "+phrase,flush=True)
+                    raise
+                items=list(destination.iterdir())
+                assert len(items)==1 and items[0].is_dir()
+                app=items[0]
+                target="./cmd/worker" if name=="worker" else "./cmd/server"
+                checked("external-test-"+name,["go","test","-short","-count=1","-mod=readonly","./..."],app,env,logs)
+                checked("external-build-"+name,["go","build","-mod=readonly","-o",output/"bin"/(name+suffix),target],app,env,logs)
+            validate_source()
+            print("WINDOWS CLI NATIVE DIAGNOSTIC PASS; NOT FULL CI",flush=True)
             return
         # Fetch entire public advisory snapshot, never send private module identities.
         dbzip = output/"vulndb.zip"
@@ -370,17 +392,17 @@ def main():
     if not __debug__:
         raise RuntimeError("CI assertions must remain enabled")
     p=argparse.ArgumentParser()
-    p.add_argument("--diagnostic-os",action="store_true")
+    p.add_argument("--cli-native",action="store_true")
     p.add_argument("--local-output",type=Path)
     p.add_argument("--reuse-local-module-cache",type=Path)
     p.add_argument("--reuse-local-build-cache",type=Path)
     a=p.parse_args()
     if a.local_output:
         a.local_output.mkdir(parents=True,exist_ok=False)
-        run(a.local_output.resolve(),a.reuse_local_module_cache,a.reuse_local_build_cache,a.diagnostic_os)
+        run(a.local_output.resolve(),a.reuse_local_module_cache,a.reuse_local_build_cache,a.cli_native)
     else:
         assert not (a.reuse_local_module_cache or a.reuse_local_build_cache)
         with tempfile.TemporaryDirectory(prefix="ybf-ci-") as temp:
-            run(Path(temp),diagnostic_os=a.diagnostic_os)
+            run(Path(temp),cli_native=a.cli_native)
 if __name__=="__main__":
     main()

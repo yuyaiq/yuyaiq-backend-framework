@@ -67,60 +67,66 @@ func TestBackendPlanDeterministic(t *testing.T) {
 func TestBackendFilesystem(t *testing.T) {
 	base := t.TempDir()
 	other := t.TempDir()
-	root, e := os.OpenRoot(base)
+	root, e := openSecureOutputRoot(base)
 	if e != nil {
 		t.Fatal(e)
 	}
 	defer root.Close()
 	for _, name := range []string{"../escape", "/absolute", "name/child", "Upper"} {
-		if out, e := backendDestination(root, name, true); e == nil {
-			out.Close()
+		if out, e := root.reserve(name, nil); e == nil {
+			out.close()
 			t.Fatal("accepted invalid output path")
 		}
 	}
 	if e = os.Symlink(other, filepath.Join(base, "linked")); e != nil {
 		t.Fatal(e)
 	}
-	if out, e := backendDestination(root, "linked", true); e == nil {
-		out.Close()
+	if out, e := root.inspect("linked", false); e == nil {
+		out.close()
 		t.Fatal("followed application symlink")
 	}
 	if e = os.Mkdir(filepath.Join(base, "Existing"), 0700); e != nil {
 		t.Fatal(e)
 	}
-	if out, e := backendDestination(root, "existing", true); e == nil {
-		out.Close()
+	if out, e := root.reserve("existing", nil); e == nil {
+		out.close()
 		t.Fatal("accepted case collision")
 	}
-	output, e := backendDestination(root, "clean", true)
+	output, e := root.reserve("clean", nil)
 	if e != nil {
 		t.Fatal(e)
 	}
-	output.Close()
-	out, e := backendDestination(root, "clean", true)
+	output.close()
+	previous, e := root.inspect("clean", false)
+	if e != nil || previous == nil {
+		t.Fatal("preexisting empty destination rejected", e)
+	}
+	defer previous.close()
+	out, e := root.reserve("clean", previous)
 	if e != nil {
 		t.Fatal("preexisting empty destination rejected", e)
 	}
-	defer out.Close()
-	if e = out.Mkdir("target", 0700); e != nil {
+	defer out.close()
+	if e = os.Mkdir(filepath.Join(base, "clean", "target"), 0700); e != nil {
 		t.Fatal(e)
 	}
-	if e = out.WriteFile("target/sentinel", []byte("untouched"), 0600); e != nil {
+	sentinel := filepath.Join(base, "clean", "target", "sentinel")
+	if e = os.WriteFile(sentinel, []byte("untouched"), 0600); e != nil {
 		t.Fatal(e)
 	}
-	if e = publishBackend(out, map[string][]byte{"aaa": []byte("first"), "target/sentinel": []byte("changed"), "generation.json": []byte("{}")}); e == nil {
+	if e = publishSecureOutput(t.Context(), root, out, map[string][]byte{"aaa": []byte("first"), "target/sentinel": []byte("changed"), "generation.json": []byte("{}")}); e == nil {
 		t.Fatal("overwrote existing file")
 	}
-	if b, e := out.ReadFile("target/sentinel"); e != nil || string(b) != "untouched" {
+	if b, e := os.ReadFile(sentinel); e != nil || string(b) != "untouched" {
 		t.Fatal("sentinel modified")
 	}
-	if _, e = out.Stat("generation.json"); !os.IsNotExist(e) {
+	if _, e = os.Stat(filepath.Join(base, "clean", "generation.json")); !os.IsNotExist(e) {
 		t.Fatal("partial write published a manifest")
 	}
 	if e = os.Symlink(other, filepath.Join(base, "clean", "escape")); e != nil {
 		t.Fatal(e)
 	}
-	if e = publishBackend(out, map[string][]byte{"escape/out": []byte("x"), "generation.json": []byte("{}")}); e == nil {
+	if e = publishSecureOutput(t.Context(), root, out, map[string][]byte{"escape/out": []byte("x"), "generation.json": []byte("{}")}); e == nil {
 		t.Fatal("escaped via symlink")
 	}
 	if _, e = os.Stat(filepath.Join(other, "out")); !os.IsNotExist(e) {

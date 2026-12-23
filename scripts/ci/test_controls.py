@@ -62,7 +62,7 @@ class Controls(unittest.TestCase):
         self.assertIn("persist-credentials: false",ci)
         self.assertIn("windows-2025",ci)
         self.assertNotIn("ubuntu-24.04",ci)
-        self.assertIn("--diagnostic-os",ci)
+        self.assertIn("--cli-native",ci)
         self.assertNotIn("pull_request_target",ci)
     def test_timeout_is_sanitized(self):
         with tempfile.TemporaryDirectory() as d, patch("verify.subprocess.run",

@@ -1999,6 +1999,7 @@
         "manifest:adapters/valkeybff/go.mod",
         "manifest:adapters/valkeycache/go.mod",
         "manifest:examples/products-api/go.mod",
+        "manifest:tools/ybfctl/go.mod",
         "manifest:tools/ybfctl/public-tools/ogen.mod",
         "manifest:tools/ybfctl/public-tools/sqlc.mod",
         "prior-actual-compiled-inventory"

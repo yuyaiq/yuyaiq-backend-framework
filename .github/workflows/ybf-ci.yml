@@ -1,4 +1,4 @@
-name: YBF Windows OS diagnostic (not full CI)
+name: YBF Windows CLI native diagnostic (not full CI)
 on:
   pull_request:
     branches: [main]
@@ -40,5 +40,5 @@ jobs:
           GOTELEMETRY: 'off'
         run: python -B scripts/ci/test_controls.py
 
-      - name: Diagnose remaining platform tests
-        run: python -B scripts/ci/verify.py --diagnostic-os
+      - name: Native CLI policy and generation
+        run: python -B scripts/ci/verify.py --cli-native
