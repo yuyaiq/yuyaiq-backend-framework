@@ -119,7 +119,9 @@ def validate_source():
     return paths
 
 def route(path, proxy):
-    # No URL decoding, dot segments, query, fragment, escaping or fallback.
+    # Match the native Go guarded proxy: permit only its canonical %21
+    # uppercase-module escape; never unquote other escapes or allow fallback.
+    path = path.replace("%21", "!")
     if not PATH.fullmatch(path) or any(x in ("", ".", "..") for x in path[1:].split("/")):
         return (404, None)
     module = path.split("/@")[0].lower().replace("!", "")
@@ -266,62 +268,6 @@ def run(output, reuse_cache=None, reuse_buildcache=None, cli_native=False, nativ
     suffix = ".exe" if os.name == "nt" else ""
     with Proxy(proxy) as url:
         env["GOPROXY"] = url
-        if cli_native:
-            # Only resolve the exact public SQLC build lock and report failing
-            # public module identities. No private module names or URL/token values.
-            folder=output/"sqlc-download-probe"
-            folder.mkdir()
-            for ext in (".mod",".sum"):
-                shutil.copyfile(ROOT/"tools/ybfctl/public-tools"/("sqlc"+ext),folder/("go"+ext))
-            lock=(folder/"go.mod").read_text()
-            approved=set()
-            for line in lock.splitlines():
-                fields=line.strip().split()
-                if fields and fields[0]=="require": fields=fields[1:]
-                if len(fields)>=2 and "/" in fields[0] and re.fullmatch(r"v[0-9][a-zA-Z0-9.+-]*",fields[1]):
-                    approved.add((fields[0],fields[1]))
-            for line in (folder/"go.sum").read_text().splitlines():
-                fields=line.split()
-                if len(fields)==3:
-                    approved.add((fields[0],fields[1].removesuffix("/go.mod")))
-            assert approved and not any("yuyaiq" in path.lower() for path,_ in approved)
-            p=subprocess.run(["go","mod","download","-json","all"],cwd=folder,env={**env,"GOFLAGS":"-mod=readonly"},
-                stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=900)
-            raw=p.stdout.decode("utf-8",errors="replace")
-            decoder=json.JSONDecoder()
-            pos=0
-            successes=failures=0
-            while pos<len(raw):
-                while pos<len(raw) and raw[pos].isspace(): pos+=1
-                if pos==len(raw): break
-                obj,pos=decoder.raw_decode(raw,pos)
-                path,ver=obj.get("Path",""),obj.get("Version","")
-                if obj.get("Error"):
-                    failures+=1
-                    err=obj["Error"].lower()
-                    category=next((k for k in ("404 not found","403 forbidden","502 bad gateway","503 service unavailable",
-                        "checksum mismatch","missing go.sum entry","unexpected eof","connection reset","i/o timeout",
-                        "tls handshake timeout","not enough space","access is denied") if k in err),"other")
-                    artifact=next((k for k in (".zip",".mod",".info") if k in err),"unknown")
-                    endpoint="guarded_proxy" if "127.0.0.1" in err else "public_proxy" if "proxy.golang.org" in err else "sumdb" if "sum.golang.org" in err else "unknown"
-                    for match in re.finditer(r"(?:https://proxy[.]golang[.]org|http://127[.]0[.]0[.]1:[0-9]+)/([A-Za-z0-9._!/-]{1,200})/@v/(v[0-9][A-Za-z0-9.+-]{0,100})[.](zip|mod|info)",obj["Error"]):
-                        mpath,mver,mext=match.groups()
-                        if not re.search(r"yuyaiq|jdvillanuevavillalobos",mpath,re.I):
-                            print("SQLC_FAILED_REQUEST "+mpath+"@"+mver+" "+mext,flush=True)
-                    if re.fullmatch(r"[A-Za-z0-9._!/-]{1,200}",path) and re.fullmatch(r"v[0-9][A-Za-z0-9.+-]{0,100}",ver) and not re.search(r"yuyaiq|jdvillanuevavillalobos",path,re.I):
-                        classification="locked" if (path,ver) in approved else "transitive"
-                        print("SQLC_DOWNLOAD_FAIL "+path+"@"+ver+" "+category+" "+artifact+" "+endpoint+" "+classification,flush=True)
-                    else:
-                        print("SQLC_DOWNLOAD_FAIL redacted_or_unknown "+category+" "+artifact+" "+endpoint+" path_present="+str(bool(path))+" version_present="+str(bool(ver)),flush=True)
-                else: successes+=1
-            if p.stderr:
-                err=p.stderr.decode("utf-8",errors="replace").lower()
-                for k in ("404 not found","403 forbidden","checksum mismatch","missing go.sum entry","updates to go.mod needed","connection reset","i/o timeout"):
-                    if k in err: print("SQLC_DOWNLOAD_STDERR "+k,flush=True)
-            print("SQLC_DOWNLOAD_RESULT pass="+str(successes)+" fail="+str(failures)+" exit="+str(p.returncode),flush=True)
-            validate_source()
-            if p.returncode or failures: raise RuntimeError("SQLC locked public download FAIL")
-            return
         binpath = output/("ziptool"+suffix)
         helper = output/"helper"
         helper.mkdir()
@@ -343,6 +289,43 @@ def run(output, reuse_cache=None, reuse_buildcache=None, cli_native=False, nativ
             out = checked(f"consumer-download-{i+1:02}", ["go","mod","download","-json",r["path"]+"@"+VERSION], consumer, env, logs)
             got = json.loads(out)
             assert got["Sum"] == r["go_sum"] and got["GoModSum"] == r["go_mod_sum"]
+        if cli_native:
+            assert os.name == "nt", "Windows CLI native diagnostic only"
+            cli_source = ROOT/"tools/ybfctl"
+            checked("test-18", ["go","test","-v","-short","-count=1","-mod=readonly","./..."], cli_source, env, logs)
+            env["GOBIN"] = str(output/"bin")
+            (output/"bin").mkdir()
+            cli = output/"bin"/("ybfctl"+suffix)
+            checked("cli-install",["go","install",bom["cli"]["path"]+"@"+VERSION],consumer,env,logs)
+            warm_native_backend_tools(output,consumer,env,logs)
+            for name,mode,fixture in [("base","backend","backend-fixtures/supplier.json"),
+                 ("otel","backend","backend-fixtures/supplier-otel.json"),("worker","worker","worker-fixtures/inventory.json")]:
+                destination=generation_fixture(output,name,native_fixtures)
+                try:
+                    checked("generate-"+name,[cli,mode,"generate-public",destination,proxy],consumer,env,logs,
+                        (ROOT/"tools/ybfctl"/fixture).read_bytes())
+                except RuntimeError:
+                    raw=(logs/("generate-"+name+".log")).read_bytes().decode("utf-8",errors="replace")
+                    for phrase in ("use a private, non-symlink output root","secure output root unsupported on this platform or filesystem",
+                                   "unsafe output directory","output root replaced","destination was replaced","exclusive output creation failed",
+                                   "publish interrupted","invalid output root","destination already exists",
+                                   "generation [run github.com/ogen-go/ogen/cmd/ogen@v1.26.0]",
+                                   "generation [run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1]",
+                                   "generation [mod tidy]","generation [mod verify]","generation [test -buildvcs=false]",
+                                   "pinned tool step failed","context deadline exceeded","signal: killed","exit status 1",
+                                   "private module missing or invalid","resolved module graph differs","resolved module checksums differ"):
+                        if phrase in raw:
+                            print("generate-"+name+" diagnostic: "+phrase,flush=True)
+                    raise
+                items=list(destination.iterdir())
+                assert len(items)==1 and items[0].is_dir()
+                app=items[0]
+                target="./cmd/worker" if name=="worker" else "./cmd/server"
+                checked("external-test-"+name,["go","test","-short","-count=1","-mod=readonly","./..."],app,env,logs)
+                checked("external-build-"+name,["go","build","-mod=readonly","-o",output/"bin"/(name+suffix),target],app,env,logs)
+            validate_source()
+            print("WINDOWS CLI NATIVE DIAGNOSTIC PASS; NOT FULL CI",flush=True)
+            return
         # Fetch entire public advisory snapshot, never send private module identities.
         dbzip = output/"vulndb.zip"
         with urllib.request.urlopen("https://vuln.go.dev/vulndb.zip", timeout=90) as response:

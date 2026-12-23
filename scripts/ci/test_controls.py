@@ -17,6 +17,14 @@ class Controls(unittest.TestCase):
             for path in [
                 "/github.com/yuyaiq/missing/@v/v0.0.0.mod",
                 "/github.com/!yuyaiq/missing/@v/list",
+                "/github.com/%21yuyaiq/missing/@v/list",
+                "/github.com/%21y%21u%21y%21a%21i%21q/missing/@v/list",
+                "/github.com/%21legacy-owner/yuyaiq-backend-framework/core/@v/list",
+                "/github.com/%2521burnt%2521sushi/toml/@v/v0.3.1.info",
+                "/github.com/public%2f..%2fyuyaiq/core/@v/list",
+                "/github.com/public/%2e%2e/@v/list",
+                "/github.com/public/mod/@v/list%3fx=1",
+                "/github.com/public/mod/@v/list%23fragment",
                 "/github.com/jdvillanuevavillalobos/other/@latest",
                 "/github.com/legacy-owner/yuyaiq-backend-framework/core/@v/list",
                 "/github.com/yuyaiq/core/@v/../list",
@@ -34,6 +42,17 @@ class Controls(unittest.TestCase):
             self.assertEqual(verify.route(path,root),(200,f))
             self.assertEqual(verify.route("/golang.org/x/mod/@v/v0.32.0.mod",root),
                 (307,"https://proxy.golang.org/golang.org/x/mod/@v/v0.32.0.mod"))
+    def test_proxy_go_uppercase_escape(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            for escaped,canonical in [
+                ("/github.com/%21burnt%21sushi/toml/@v/v0.3.1.info",
+                 "/github.com/!burnt!sushi/toml/@v/v0.3.1.info"),
+                ("/github.com/%21google%21cloud%21platform/opentelemetry-operations-go/detectors/gcp/@v/v1.33.0.info",
+                 "/github.com/!google!cloud!platform/opentelemetry-operations-go/detectors/gcp/@v/v1.33.0.info"),
+            ]:
+                self.assertEqual(verify.route(escaped,root),(307,"https://proxy.golang.org"+canonical))
+                self.assertEqual(verify.route(canonical,root),(307,"https://proxy.golang.org"+canonical))
     def test_release_inputs_and_disabled(self):
         env=dict(GITHUB_REPOSITORY="yuyaiq/yuyaiq-backend-framework",
             GITHUB_REPOSITORY_ID="1508241262",GITHUB_EVENT_NAME="workflow_dispatch",
