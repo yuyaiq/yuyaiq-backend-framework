@@ -67,32 +67,47 @@ class Controls(unittest.TestCase):
                 side_effect=subprocess.TimeoutExpired(["synthetic-private-argument"], 1)):
             with self.assertRaisesRegex(RuntimeError, "^check: FAIL timeout$"):
                 verify.checked("check",["synthetic-private-argument"],Path(d),{},Path(d))
-    def test_httpsecurity_diagnostic_is_bounded(self):
+    def test_module_diagnostic_is_bounded(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
-            (root/"adapter_test.go").write_text("func TestFixture(t *testing.T) {\n}\n")
+            nested = root/"nested"
+            nested.mkdir()
+            (nested/"adapter_test.go").write_text("func TestFixture(t *testing.T) {\n}\n")
             raw = (b"--- FAIL: TestFixture/secret-value (0.01s)\n"
                    b"    adapter_test.go:2: C:\\private\\token Access is denied.\n"
                    b"--- FAIL: TestUnknownSecret (0.01s)\n"
                    b"    other.go:1: github.com/private/secret\n"
                    b"::error::arbitrary-secret\n")
-            self.assertEqual(verify.httpsecurity_failure(raw, root), [
+            self.assertEqual(verify.module_test_failure(raw, root), [
                 "error=Access is denied", "failed test=TestFixture", "source=adapter_test.go:2"])
-            self.assertEqual(verify.httpsecurity_failure(b"unknown secret", root),
+            self.assertEqual(verify.module_test_failure(b"unknown secret", root),
                              ["detail unavailable (raw output withheld)"])
-    def test_httpsecurity_failure_still_fails(self):
+    def test_module_failure_still_fails(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
-            module = root/"adapters/httpsecurity"
-            module.mkdir(parents=True)
-            (module/"adapter_test.go").write_text("func TestFixture(t *testing.T) {\n}\n")
+            for label, dirname in (("test-01", "core"), ("test-03", "adapters/httpsecurity")):
+                with self.subTest(label=label):
+                    module = root/dirname
+                    module.mkdir(parents=True)
+                    (module/"adapter_test.go").write_text("func TestFixture(t *testing.T) {\n}\n")
+                    with patch("verify.ROOT", root), patch("verify.subprocess.run",
+                            return_value=subprocess.CompletedProcess([], 17, b"--- FAIL: TestFixture (0.01s)\n")), \
+                            patch("builtins.print") as printed:
+                        with self.assertRaisesRegex(RuntimeError, f"^{label}: FAIL exit=17$"):
+                            verify.checked(label, ["go"], module, {}, root)
+                        printed.assert_called_once_with(label + " diagnostic:", "failed test=TestFixture", flush=True)
+                        self.assertEqual((root/(label+".log")).read_bytes(), b"--- FAIL: TestFixture (0.01s)\n")
+    def test_diagnostic_read_failure_preserves_exit(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
             with patch("verify.ROOT", root), patch("verify.subprocess.run",
-                    return_value=subprocess.CompletedProcess([], 17, b"--- FAIL: TestFixture (0.01s)\n")), \
+                    return_value=subprocess.CompletedProcess([], 9, b"private-value")), \
+                    patch("verify.module_test_failure", side_effect=OSError("private path")), \
                     patch("builtins.print") as printed:
-                with self.assertRaisesRegex(RuntimeError, "^test-03: FAIL exit=17$"):
-                    verify.checked("test-03", ["go"], module, {}, root)
-                printed.assert_called_once_with("httpsecurity diagnostic:", "failed test=TestFixture", flush=True)
-                self.assertEqual((root/"test-03.log").read_bytes(), b"--- FAIL: TestFixture (0.01s)\n")
+                with self.assertRaisesRegex(RuntimeError, "^test-01: FAIL exit=9$"):
+                    verify.checked("test-01", ["go"], root, {}, root)
+                printed.assert_called_once_with("test-01 diagnostic:",
+                    "source diagnostic unavailable (raw output withheld)", flush=True)
     def test_bom_order(self):
         bom=json.loads((verify.ROOT/"docs/distribution/public-module-bom.simulation.json").read_text())
         self.assertEqual([m["path"].removeprefix(verify.PREFIX) for m in bom["modules"]],list(release_gate.ORDER))

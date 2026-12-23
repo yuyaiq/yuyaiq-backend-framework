@@ -105,14 +105,24 @@ class Proxy:
         self.thread.join()
 
 
-def httpsecurity_failure(stdout, module):
+def module_test_failure(stdout, module):
     """Report only source-derived test names/locations and fixed error phrases."""
-    files = {p.name: p.read_text(encoding="utf-8").splitlines()
-             for p in module.glob("*.go")}
-    tests = {m.group(1) for lines in files.values() for line in lines
+    files = {}
+    sources = []
+    for p in module.rglob("*.go"):
+        if p.is_file() and not p.is_symlink() and p.resolve().is_relative_to(module.resolve()):
+            lines = p.read_text(encoding="utf-8").splitlines()
+            sources.append(lines)
+            files[p.name] = max(files.get(p.name, 0), len(lines))
+    tests = {m.group(1) for lines in sources for line in lines
              if (m := re.match(r"func (Test[A-Za-z0-9_]+)\(", line))}
     phrases = (
-        "Access is denied", "Permission denied",
+        "Access is denied", "Permission denied", "file name too long",
+        "The directory name is invalid", "not supported on this platform",
+        "The parameter is incorrect", "invalid argument", "no space left on device",
+        "not enough space on the disk", "resource temporarily unavailable",
+        "The system cannot execute the specified program",
+        "exec format error", "signal: killed", "exit status",
         "The system cannot find the path specified",
         "The system cannot find the file specified",
         "The filename or extension is too long",
@@ -137,7 +147,7 @@ def httpsecurity_failure(stdout, module):
         location = re.search(r"(?:^|[\\/\s])([A-Za-z0-9_]+\.go):([0-9]{1,6})(?::[0-9]{1,6})?:", line)
         if location and location.group(1) in files:
             name, number = location.group(1), int(location.group(2))
-            if 1 <= number <= len(files[name]):
+            if 1 <= number <= files[name]:
                 add(f"source={name}:{number}")
         for phrase in phrases:
             if phrase.casefold() in line.casefold():
@@ -153,9 +163,13 @@ def checked(label, args, cwd, env, logs, stdin=None):
     (logs / (label + ".log")).write_bytes(proc.stdout)
     # No private module coordinates, source, env, or raw error logs in Actions output.
     if proc.returncode:
-        if label == "test-03" and cwd == ROOT / "adapters/httpsecurity":
-            for detail in httpsecurity_failure(proc.stdout, cwd):
-                print("httpsecurity diagnostic:", detail, flush=True)
+        if re.fullmatch(r"test-[0-9]{2}", label) and cwd.resolve().is_relative_to(ROOT.resolve()):
+            try:
+                details = module_test_failure(proc.stdout, cwd)
+            except (OSError, UnicodeError):
+                details = ["source diagnostic unavailable (raw output withheld)"]
+            for detail in details:
+                print(label + " diagnostic:", detail, flush=True)
         raise RuntimeError(f"{label}: FAIL exit={proc.returncode}")
     print(label + ": PASS", flush=True)
     return proc.stdout
