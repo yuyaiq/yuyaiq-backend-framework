@@ -1,4 +1,6 @@
 """Injected request contracts only. No HTTP client, authentication or live entry."""
+import json as codec
+import re
 from copy import deepcopy
 
 from pub010 import (GATE, REFS, REPO, RULES, TARGET, Stop, require, rule,
@@ -14,18 +16,89 @@ class Failure(Stop):
         super().__init__("request failed", self.status)
 
 
+LIST = "/rulesets?includes_parents=true"
+COLLECTIONS = (LIST, "/git/matching-refs/heads/", "/git/matching-refs/tags/")
+READS = {"", "/git/commits/" + TARGET,
+         "/contents/docs/distribution/public-module-bom.simulation.json?ref=" + TARGET,
+         *("/rulesets/" + k for k in RULES), *("/git/ref/" + r[5:] for r in REFS[2:])}
+
+
+def page_path(path, page):
+    return path if page == 1 else path + ("&" if "?" in path else "?") + "page=" + str(page)
+
+
+class HTTP:
+    """One raw exchange via an injected byte stream. No socket factory or auth."""
+    def __init__(self, role, exchange):
+        require(role in ("read", "admin", "contents"))
+        self.role, self.exchange = role, exchange
+
+    def __call__(self, method, url, *, json, timeout, redirects, retries):
+        require((timeout, redirects, retries) == (10, False, 0))
+        identity = url == "https://api.github.com/user"
+        require(identity or url.startswith(BASE))
+        path = url[len(BASE):] if not identity else "/user"
+        require(not identity or self.role == "read")
+        if self.role == "admin":
+            require(path == POLICY and method in ("GET", "PUT"))
+            if method == "PUT":
+                require(any(json == writable(rule(r)) for r in (None, *REFS[2:])))
+        elif self.role == "contents":
+            require(method == "POST" and path == "/git/refs")
+            require(any(json == dict(ref=r, sha=TARGET) for r in REFS[2:]))
+        else:
+            require(method == "GET" and (identity or path in READS or any(
+                path == page_path(p, n) for p in COLLECTIONS for n in range(1, 11))))
+        require(method != "GET" or json is None)
+        body = b"" if json is None else codec.dumps(json).encode()
+        # exchange is one bounded HTTP round trip, with no redirect machinery.
+        headers = {"Accept": "application/vnd.github+json", "Content-Type": "application/json"}
+        try:
+            route = "/user" if identity else "/repos/" + REPO + path
+            status, fields, raw = self.exchange("api.github.com", 443, method, route,
+                                                headers, body, timeout)
+            require(type(status) is int and len(raw) <= 2_000_000)
+            if status not in (200, 201):
+                return status, None, False
+            fields = {k.lower(): v for k, v in fields.items()}
+            require("location" not in fields)
+            links = fields.get("link", "")
+            more = False
+            if links:
+                for part in links.split(","):
+                    match = re.fullmatch(r'<([^>]+)>; rel="(next|prev|first|last)"', part.strip())
+                    require(match is not None)
+                    if match[2] == "next":
+                        require(not more)
+                        more = match[1]
+            return status, codec.loads(raw), more
+        except Exception:
+            raise Failure(None) from None
+
+
 def _call(send, method, suffix, body=None, *, missing=False):
-    """send returns status, decoded JSON and whether more pages exist."""
-    try:
-        status, data, more = send(method, BASE + suffix, json=deepcopy(body),
-                                  timeout=10, redirects=False, retries=0)
-    except Exception:
-        raise Failure(None) from None
-    if missing and status == 404:
-        return None
-    if status != (201 if method == "POST" else 200) or more is not False:
-        raise Failure(status)
-    return data
+    collection = suffix in COLLECTIONS and method == "GET"
+    rows = []
+    for page in range(1, 11):
+        url = BASE + page_path(suffix, page)
+        try:
+            status, data, more = send(method, url, json=deepcopy(body),
+                                      timeout=10, redirects=False, retries=0)
+        except Exception:
+            raise Failure(None) from None
+        if missing and status == 404:
+            return None
+        if status != (201 if method == "POST" else 200):
+            raise Failure(status)
+        if not collection:
+            require(more is False and isinstance(data, dict))
+            return data
+        require(isinstance(data, list) and (page == 1 or data))
+        rows.extend(data)
+        if more is False:
+            return rows
+        require(data and more == BASE + page_path(suffix, page + 1))
+    raise Failure(None)
 
 
 def _policy(key, value):
@@ -70,11 +143,22 @@ def _object(item):
 
 
 class Reader:
-    """Read-only identity and exclusivity attestations come from the trusted caller."""
-    def __init__(self, send, identity, exclusive):
+    """Read identity and effective repository permission with the read port."""
+    def __init__(self, send, exclusive, approved):
+        self.approved = approved
         self._send = send
-        self.admin_identity = identity
         self._exclusive = exclusive
+
+    def admin_identity(self):
+        try:
+            status, user, more = self._send("GET", "https://api.github.com/user",
+                                            json=None, timeout=10, redirects=False, retries=0)
+            require(status == 200 and more is False)
+            repo = _call(self._send, "GET", "")
+            require(repo["full_name"] == REPO and repo["permissions"]["admin"] is True)
+            return user["id"], repo["id"], True
+        except Exception:
+            raise Failure(None) from None
 
     def ref(self, ref):
         require(ref in REFS[2:])
@@ -107,6 +191,8 @@ class Reader:
         require(all(kind == "commit" for kind, _ in heads.values()))
         branches = {ref.removeprefix("refs/heads/"): sha for ref, (_, sha) in heads.items()}
         tags = self._inventory("tags")
+        ids = [str(item["id"]) for item in read(LIST)]
+        require(sorted(ids) == sorted(RULES))
         rules = {k: _policy(k, read("/rulesets/" + k)) for k in RULES}
         require(self._exclusive() is True)
         return dict(repository=repo["full_name"], id=repo["id"], exclusive=True,

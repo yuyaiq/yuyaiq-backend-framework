@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 
 from pub010 import (ORDER, PREFIX, REFS, REPO, TARGET, TIME, VERSION, Stop,
-                    evidence, manifest, require)
+                    manifest, require)
 
 
 # Exact internal require edges from the 17 historical go.mod files, in ORDER.
@@ -65,18 +65,33 @@ def session(root, mode, path, run):
     return work, go
 
 
+def provenance(i, mode, data, info):
+    require(mode in ("proxy", "direct"))
+    expected = dict(VCS="git", URL="https://github.com/" + REPO, Hash=TARGET,
+                    Ref=REFS[i], Subdir=ORDER[i])
+    for obj in (data, info):
+        require("Time" not in obj or obj["Time"] == TIME)
+        origin = obj.get("Origin", {})
+        require(isinstance(origin, dict))
+        require(all(origin[k] == value for k, value in expected.items() if k in origin))
+    if mode == "direct":
+        require(info.get("Time") == TIME)
+        require(all(data.get("Origin", {}).get(k) == v for k, v in expected.items()))
+
+
 def download(i, row, work, go):
     name = row["path"]
     key = name + "@" + VERSION
     data = json.loads(go("mod", "download", "-json", key))
     info = json.loads(Path(data["Info"]).read_bytes())
     require(data["Path"] == name and data["Version"] == info["Version"] == VERSION)
-    require(info["Time"] == TIME and not data.get("Error"))
-    origin = dict(VCS="git", URL="https://github.com/" + REPO, Hash=TARGET, Ref=REFS[i], Subdir=ORDER[i])
-    require(all(data["Origin"].get(k) == v for k, v in origin.items()))
+    require(not data.get("Error"))
+    provenance(i, work.name, data, info)
+    hashes = {}
     require(data["Sum"] == row["go_sum"] and data["GoModSum"] == row["go_mod_sum"])
     for key_name, digest in (("GoMod", "mod_sha256"), ("Zip", "zip_sha256")):
-        require(hashlib.sha256(Path(data[key_name]).read_bytes()).hexdigest() == row[digest])
+        hashes[digest] = hashlib.sha256(Path(data[key_name]).read_bytes()).hexdigest()
+        require(hashes[digest] == row[digest])
     # Go authenticates the signed tree and inclusion proof in an empty cache.
     record = work / "modules/cache/download/sumdb/sum.golang.org/lookup" / key
     lines = record.read_text().splitlines()
@@ -85,6 +100,8 @@ def download(i, row, work, go):
                            name + " " + VERSION + "/go.mod " + row["go_mod_sum"]])
     mod = json.loads(go("mod", "edit", "-json", data["GoMod"]))
     requirements(name, mod)
+    return dict(**hashes, go_sum=data["Sum"], go_mod_sum=data["GoModSum"],
+                record=lines[0], time=info.get("Time"), origin=data.get("Origin", {}))
 
 
 def graph(raw, allowed, name, go=None):
@@ -110,16 +127,19 @@ def graph(raw, allowed, name, go=None):
     require(observed == closure(name))
 
 
-def verify(i, path, run=command):
-    """path is a reviewed tool-only PATH. Never inherit a publisher environment."""
+def verify(i, run=command):
+    """Run only on a clean, separate Linux consumer."""
+    path = "/usr/local/go/bin:/usr/bin:/bin"
     try:
         require(type(i) is int and 2 <= i < len(REFS))
         rows = manifest()
         name = rows[i]["path"]
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            for mode in ("proxy", "direct"):
-                download(i, rows[i], *session(root, mode, path, run))
+            results = [download(i, rows[i], *session(root, mode, path, run))
+                       for mode in ("proxy", "direct")]
+            direct = results[1]
+            require(results[0]["record"] == direct["record"])
             work, go = session(root, "consumer", path, run)
             go("mod", "init", "example.com/pub010")
             go("mod", "edit", "-go=1.27.5", "-require=" + name + "@" + VERSION)
@@ -131,6 +151,8 @@ def verify(i, path, run=command):
             graph(go("list", "-m", "-json", "all"), {r["path"]: r for r in rows[:i+1]}, name, go)
             require(go("mod", "verify").strip() == "all modules verified")
             require("--- PASS: TestImport " in go("test", "-v", "-count=1", "./..."))
-            return evidence(i)
+            return dict(ref=direct["origin"]["Ref"], commit=direct["origin"]["Hash"],
+                        time=direct["time"], status="PASS", record=direct["record"],
+                        **{k: direct[k] for k in ("go_sum", "go_mod_sum", "mod_sha256", "zip_sha256")})
     except Exception:
         raise Stop("anonymous verification failed") from None

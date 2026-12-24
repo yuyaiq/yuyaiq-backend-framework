@@ -2,7 +2,6 @@
 import hashlib
 import json
 import re
-import sys
 from copy import deepcopy
 from pathlib import Path
 
@@ -64,77 +63,158 @@ def expected(workflow, branches, count):
                 rules=deepcopy(RULES))
 
 
-def transaction(reader, admin, contents, ref, before):
-    """Ports must perform one request without retries. No writes during recovery reads."""
-    original, own = rule(), rule(ref)
-    require(admin.get(GATE) == original)
+def validate_receipt(i, receipt):
+    require(isinstance(receipt, dict))
+    record = receipt.get("record")
+    require(isinstance(record, str) and record.isascii() and record.isdigit())
+    require(receipt == dict(evidence(i), record=record))
+
+
+def monitor(reader, ledger, alert):
+    """Independent read-only poll. The supervisor must keep polling until resolution."""
+    try:
+        phase = ledger.phase()
+        state = reader.snapshot()
+        if state["rules"] == RULES and state["exclusive"] is True:
+            consumed = len(ledger.load())
+            count = consumed + int(phase == "closed")
+            tags = {ref: ("commit", TARGET) for ref in REFS[:count]}
+            if phase in ("idle", "closed") and state["tags"] == tags:
+                return True
+    except Exception:
+        phase = "unreadable"
+    alert("URGENT freeze writers: " + phase)
+    return False
+
+
+def restore(admin, ledger):
+    try:
+        ledger.mark("closing")
+        admin.put(GATE, writable(rule()))
+        require(admin.get(GATE) == rule())
+        ledger.mark("closed")
+    except BaseException:
+        if ledger.phase() == "closing":
+            ledger.mark("close-uncertain")
+        raise Stop("URGENT reconcile creation gate") from None
+
+
+def transaction(reader, admin, contents, ref, before, ledger, owner):
+    own = rule(ref)
+    require(admin.get(GATE) == rule())
+    ledger.mark("opening")
     try:
         admin.put(GATE, writable(own))
-        require(admin.get(GATE) == own, "open readback")
+    except BaseException:
+        ledger.mark("open-uncertain")
+        # Even a closed read cannot exclude delayed application. Recovery owns
+        # this case, including an exclusion that becomes visible immediately.
+        raise
+    try:
+        ledger.mark("opened")
+        require(admin.get(GATE) == own)
         before["rules"][GATE] = own
-        require(reader.snapshot() == before, "drift after opening")
+        require(reader.snapshot() == before)
+        approval_for(reader, owner)
+        ledger.mark("posting")
         try:
             contents.post("git/refs", {"ref": ref, "sha": TARGET})
         except BaseException:
-            # An absent ref after a timeout does not prove the write failed.
-            observed = reader.ref(ref)
-            require(observed in (None, ("commit", TARGET)), "conflicting ref")
+            ledger.mark("post-uncertain")
+            require(reader.ref(ref) in (None, ("commit", TARGET)))
             raise
-        require(reader.ref(ref) == ("commit", TARGET), "ref readback")
+        require(reader.ref(ref) == ("commit", TARGET))
+        ledger.mark("posted")
     finally:
-        failing = sys.exc_info()[0] is not None
-        try:
-            current = admin.get(GATE)
-            if current == own:
-                try:
-                    admin.put(GATE, writable(original))
-                finally:
-                    require(admin.get(GATE) == original)
-            else:
-                require(current == original)
-        except BaseException:
-            raise Stop("URGENT reconcile creation gate") from None
-        require(current == own or failing, "unexpected closure")
+        require(admin.get(GATE) == own, "foreign or unreadable gate")
+        restore(admin, ledger)
+
+
+def recover(reader, admin, ledger, branches, decision):
+    """Under a fresh exclusive recovery lease, after external settlement proof."""
+    ref = ledger.pending()
+    require(ref and ledger.owner and ledger.owner["purpose"] == "recovery")
+    require(reader.admin_identity() == (186415100, 1508241262, True))
+    approval_for(reader, ledger.owner)
+    workflow = ledger.owner["workflow"]
+    require(branches["main"] == workflow)
+    state = reader.snapshot()
+    actual = state["tags"].get(ref)
+    require(actual in (None, ("commit", TARGET)))
+    wanted = expected(workflow, branches, REFS.index(ref) + int(actual is not None))
+    if state != wanted:
+        wanted["rules"][GATE] = rule(ref)
+        require(state == wanted and ledger.phase() not in ("intent", "closed", "recovery-closing"))
+        # A second explicit decision is needed after a recovery PUT. Never
+        # reissue an in-flight close on the basis of a stale open read.
+        require(ledger.phase() not in ("closing", "close-uncertain"))
+        ledger.resolve("recovery-closing", decision)
+        require(reader.snapshot() == wanted and admin.get(GATE) == rule(ref))
+        admin.put(GATE, writable(rule()))
+        require(admin.get(GATE) == rule())
+        return "await settlement"
+    require(admin.get(GATE) == rule() and reader.snapshot() == wanted)
+    ledger.resolve("resolved-present" if actual else "resolved-absent", decision)
+    return "consume only" if actual else "absent resolved"
+
+
+def authorize(env, workflow, branches, reader):
+    require(re.fullmatch("[0-9a-f]{40}", workflow))
+    require(eligible(env) and env["GITHUB_SHA"] == workflow and workflow != TARGET)
+    require(env.get("GITHUB_ACTOR_ID") == "186415100" and branches["main"] == workflow)
+    require(all(re.fullmatch("[0-9a-f]{40}", sha) for sha in branches.values()))
+    require(reader.admin_identity() == (186415100, 1508241262, True))
+    run = env["GITHUB_RUN_ID"]
+    require(re.fullmatch("[1-9][0-9]*", run))
+    owner = dict(run=run, attempt=1, workflow=workflow, target=TARGET, actor=186415100,
+                 repository=1508241262, purpose="serial")
+    approval_for(reader, owner)
+    return owner
+
+
+def approval_for(reader, owner):
+    approval = reader.approved(owner.copy())
+    require(approval["bound"] == owner and approval["active"] is True)
+    require(approval["authorized"] is True and type(approval["prevent_self_review"]) is bool)
+    require(type(approval["approver"]) is int and approval["approver"] > 0)
+    require(not approval["prevent_self_review"] or approval["approver"] != owner["actor"])
 
 
 def serial(env, workflow, branches, reader, admin, contents, ledger, consume):
-    """Trusted reviewed workflow and branch inventory are independent of dispatch data."""
     try:
-        require(re.fullmatch("[0-9a-f]{40}", workflow))
-        require(eligible(env) and env["GITHUB_SHA"] == workflow and workflow != TARGET)
-        require(env.get("GITHUB_ACTOR_ID") == "186415100" and branches["main"] == workflow)
-        require(all(re.fullmatch("[0-9a-f]{40}", sha) for sha in branches.values()))
-        require(reader.admin_identity() == (186415100, 1508241262, True))
-        manifest()
-        prior = ledger.load()
-        require(2 <= len(prior) <= len(REFS))
-        require(prior == [evidence(j) for j in range(len(prior))], "receipt mismatch")
-        # A single published but unverified next ref may be consumed without a POST.
-        n = len(prior)
-        state = reader.snapshot()
-        pending = n < len(REFS) and state == expected(workflow, branches, n + 1)
-        require(ledger.pending() == (REFS[n] if pending else None), "unreconciled intent")
-        require(pending or state == expected(workflow, branches, n), "inventory drift")
-        for i in range(n, len(REFS)):
-            require(reader.snapshot() == expected(workflow, branches, i + int(pending)))
-            if not pending:
-                ledger.intent(REFS[i])
-                transaction(reader, admin, contents, REFS[i], expected(workflow, branches, i))
-            pending = False
-            after = expected(workflow, branches, i + 1)
-            require(reader.snapshot() == after, "postcondition")
-            receipt = consume(i)
-            require(receipt == evidence(i), "consumer")
-            require(reader.snapshot() == after, "drift during verification")
-            ledger.append(receipt)
-            require(ledger.load() == [evidence(j) for j in range(i + 1)])
+        owner = authorize(env, workflow, branches, reader)
+        with ledger.lease(owner):
+            manifest()
+            prior = list(ledger.load())
+            require(2 <= len(prior) <= len(REFS))
+            require(prior[:2] == [evidence(0), evidence(1)])
+            for i in range(2, len(prior)):
+                validate_receipt(i, prior[i])
+            n = len(prior)
+            require(ledger.phase() in ("idle", "closed"))
+            pending = ledger.phase() == "closed"
+            require(ledger.pending() == (REFS[n] if pending else None))
+            require(reader.snapshot() == expected(workflow, branches, n + int(pending)))
+            for i in range(n, len(REFS)):
+                require(authorize(env, workflow, branches, reader) == owner)
+                require(reader.snapshot() == expected(workflow, branches, i + int(pending)))
+                if not pending:
+                    ledger.intent(REFS[i])
+                    require(ledger.pending() == REFS[i] and ledger.phase() == "intent")
+                    transaction(reader, admin, contents, REFS[i], expected(workflow, branches, i), ledger, owner)
+                pending = False
+                after = expected(workflow, branches, i + 1)
+                require(ledger.phase() == "closed" and reader.snapshot() == after)
+                receipt = consume(i)
+                validate_receipt(i, receipt)
+                require(reader.snapshot() == after)
+                ledger.append(receipt)
+                prior = prior + [receipt]
+                require(ledger.load() == prior and ledger.phase() == "idle")
     except BaseException as exc:
-        # Never forward raw HTTP bodies, command output or authorization headers.
-        if isinstance(exc, Stop) and exc.args == ("URGENT reconcile creation gate",):
-            raise Stop("URGENT reconcile creation gate") from None
         status = getattr(exc, "status", None)
         label = str(status) if type(status) is int and 400 <= status <= 599 else "unknown"
-        raise Stop("halt and reconcile; HTTP " + label) from None
+        raise Stop("URGENT freeze and reconcile; HTTP " + label) from None
 
 
 if __name__ == "__main__":

@@ -5,6 +5,7 @@ import subprocess
 import sys
 import unittest
 from copy import deepcopy
+from contextlib import nullcontext
 from unittest.mock import patch
 
 import pub010 as p
@@ -12,7 +13,7 @@ import pub010_consumer as c
 
 WORKFLOW = "a" * 40
 BRANCHES = {"main": WORKFLOW}
-ENV = dict(GITHUB_REPOSITORY=p.REPO, GITHUB_REPOSITORY_ID="1508241262",
+ENV = dict(GITHUB_RUN_ID="123", GITHUB_REPOSITORY=p.REPO, GITHUB_REPOSITORY_ID="1508241262",
            GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF="refs/heads/main",
            GITHUB_RUN_ATTEMPT="1", APPROVED_SHA=WORKFLOW, GITHUB_SHA=WORKFLOW,
            APPROVED_VERSION=p.VERSION, GITHUB_ACTOR_ID="186415100")
@@ -25,7 +26,8 @@ class Forbidden(Exception):
 class Model:
     def __init__(self, fault="", count=2):
         self.state = p.expected(WORKFLOW, BRANCHES, count)
-        self.rows = [p.evidence(i) for i in range(count)]
+        self.rows = [p.evidence(i) if i < 2 else dict(p.evidence(i), record="1") for i in range(count)]
+        self.stage = "idle"
         self.fault = fault
         self.events = []
         self.next = None
@@ -39,6 +41,19 @@ class Model:
     def snapshot(self):
         return deepcopy(self.state)
 
+    def lease(self, owner):
+        return nullcontext()
+
+    def approved(self, owner):
+        return dict(bound=owner, active=owner["run"] == "123" and owner["workflow"] == WORKFLOW,
+                    authorized=True, prevent_self_review=False, approver=186415100)
+
+    def mark(self, phase):
+        self.stage = phase
+
+    def phase(self):
+        return self.stage
+
     def load(self):
         return deepcopy(self.rows)
 
@@ -46,10 +61,12 @@ class Model:
         return self.next
 
     def intent(self, ref):
+        self.mark("intent")
         self.next = ref
 
     def append(self, row):
         self.next = None
+        self.mark("idle")
         self.rows.append(row)
 
     def get(self, key):
@@ -86,7 +103,7 @@ class Model:
 
     def consume(self, i):
         self.events.append(("consume", i, self.get(p.GATE)))
-        return None if self.fault == "consumer" else p.evidence(i)
+        return None if self.fault == "consumer" else dict(p.evidence(i), record="1")
 
 
 class Controls(unittest.TestCase):
@@ -137,7 +154,10 @@ class Controls(unittest.TestCase):
             self.assertNotIn("private diagnostic", str(caught.exception))
             self.assertEqual(len(m.rows), 2)
             self.assertEqual(sum(e[0] == "POST" for e in m.events), int(fault not in ("403", "open")))
-            if fault in ("foreign", "restore"):
+            if fault == "open":
+                self.assertEqual(m.phase(), "open-uncertain")
+                self.assertEqual(m.get(p.GATE), p.rule(p.REFS[2]))
+            elif fault in ("foreign", "restore"):
                 self.assertIn("URGENT", str(caught.exception))
                 self.assertEqual(sum(e[0] == "PUT" for e in m.events), 1 if fault == "foreign" else 2)
             else:
@@ -198,6 +218,8 @@ class Anonymous(unittest.TestCase):
         rows[0]["mod_sha256"] = row["mod_sha256"]
         core = dict(Path=rows[0]["path"], Version=p.VERSION)
 
+        corrupt = {}
+
         def fake(work, env, *args):
             paths.add(env["GOMODCACHE"])
             self.assertEqual(env["GOWORK"], "off")
@@ -216,7 +238,8 @@ class Anonymous(unittest.TestCase):
                                   f"{name} {p.VERSION}/go.mod {entry['GoModSum']}\n— sum.golang.org fake\n")
                 origin = dict(VCS="git", URL=url, Hash=p.TARGET,
                               Ref=p.REFS[2], Subdir=p.ORDER[2])
-                return json.dumps(dict(entry, Origin=origin, Zip=str(data), GoMod=str(data), Info=str(info)))
+                return json.dumps({**entry, **corrupt, "Origin": origin, "Zip": str(data),
+                                   "GoMod": str(data), "Info": str(info)})
             if args[0] == "list":
                 for item in (entry, core):
                     source = work / item["Path"].split("/")[-1]
@@ -234,15 +257,21 @@ class Anonymous(unittest.TestCase):
             return "all modules verified" if args == ("mod", "verify") else "{}"
 
         with patch.object(c, "manifest", return_value=rows):
-            self.assertEqual(c.verify(2, "/tools", fake), p.evidence(2))
+            self.assertEqual(c.verify(2, fake), dict(p.evidence(2), record="1",
+                                                       zip_sha256=row["zip_sha256"], mod_sha256=row["mod_sha256"]))
             self.assertEqual(len(paths), 3)
             url = "https://yuyaiq/yuyaiq-backend-framework"
             with self.assertRaises(p.Stop):
-                c.verify(2, "/tools", fake)
+                c.verify(2, fake)
             url = "https://github.com/yuyaiq/yuyaiq-backend-framework"
+            for key in ("Sum", "GoModSum"):
+                corrupt[key] = "wrong"
+                with self.assertRaises(p.Stop):
+                    c.verify(2, fake)
+                corrupt.clear()
             row["zip_sha256"] = "bad"
             with self.assertRaises(p.Stop):
-                c.verify(2, "/tools", fake)
+                c.verify(2, fake)
 
 
 if __name__ == "__main__":

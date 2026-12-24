@@ -65,14 +65,20 @@ class Contracts(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / "journal"
             prior = [p.evidence(0), p.evidence(1)]
-            Ledger(path, prior).intent(p.REFS[2])
-            self.assertEqual(Ledger(path, prior).pending(), p.REFS[2])
-            Ledger(path, prior).append(p.evidence(2))
-            self.assertEqual(Ledger(path, prior).load(), prior + [p.evidence(2)])
+            store = Ledger(path, prior, lambda *_: True)
+            owner = p.authorize(ENV, WORKFLOW, BRANCHES, Model())
+            with store.lease(owner):
+                store.intent(p.REFS[2])
+                self.assertEqual(Ledger(path, prior, lambda *_: True).pending(), p.REFS[2])
+                for phase in ("opening", "opened", "posting", "posted", "closing", "closed"):
+                    store.mark(phase)
+                receipt = dict(p.evidence(2), record="1")
+                store.append(receipt)
+            self.assertEqual(Ledger(path, prior, lambda *_: True).load(), prior + [receipt])
             with path.open("ab") as stream:
                 stream.write(b"{")
             with self.assertRaises(p.Stop):
-                Ledger(path, prior)
+                Ledger(path, prior, lambda *_: True)
 
     def test_separation(self):
         send = Mock()
@@ -107,6 +113,9 @@ class Contracts(unittest.TestCase):
 
             def send(channel, method, url, *, json, timeout, redirects, retries):
                 self.assertEqual((timeout, redirects, retries), (10, False, 0))
+                if url == "https://api.github.com/user":
+                    self.assertEqual((channel, method), ("read", "GET"))
+                    return 200, dict(id=186415100), False
                 self.assertTrue(url.startswith(base))
                 suffix = url[len(base):]
                 requests.append((channel, method, suffix))
@@ -122,7 +131,9 @@ class Contracts(unittest.TestCase):
                         m.put(p.GATE, json)
                         return 200, dict(id=30401016), False
                 self.assertEqual(method, "GET")
-                if suffix.startswith("/rulesets/"):
+                if suffix == api.LIST:
+                    data = [dict(id=int(k)) for k in p.RULES]
+                elif suffix.startswith("/rulesets/"):
                     key = suffix.split("/")[-1]
                     data = dict(m.get(key), id=int(key), source=p.REPO, source_type="Repository")
                 elif suffix == "/git/matching-refs/heads/":
@@ -137,14 +148,14 @@ class Contracts(unittest.TestCase):
                     data = dict(sha=p.BOM)
                 else:
                     self.assertEqual(suffix, "")
-                    data = dict(full_name=p.REPO, id=1508241262, private=False,
+                    data = dict(permissions=dict(admin=True), full_name=p.REPO, id=1508241262, private=False,
                                 archived=False, default_branch="main")
                 return 200, data, False
 
             def port(channel):
                 return lambda *a, **kw: send(channel, *a, **kw)
 
-            reader = api.Reader(port("read"), m.admin_identity, lambda: True)
+            reader = api.Reader(port("read"), lambda: True, m.approved)
             args = (ENV, WORKFLOW, BRANCHES, reader, api.Admin(port("admin")),
                     api.Contents(port("contents")), m, m.consume)
             if ambiguous:
