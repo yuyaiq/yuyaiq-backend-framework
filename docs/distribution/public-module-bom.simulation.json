@@ -192,14 +192,14 @@
   ],
   "cli": {
     "go_mod_sum": "h1:/yces1wWhvr+XztV3/rCnDOYBa73dmSLBVQ/YaOsM2g=",
-    "go_sum": "h1:+M6r0byZeqeQs0vqosowWvqGMUBaAwqOI68GUrnRXnk=",
+    "go_sum": "h1:1+J1IZ/U+hsA5nY8/rU8f9gBqIhptn9Jl54QA8iojVI=",
     "info_sha256": "31d5750691ef4460b942fc3beeaf96c2e1c0d7266a80e090e315c55bf612f3fe",
     "info_time": "2026-12-23T03:31:00Z",
     "mod_sha256": "0b0135d0c0cffdb858c6770b3dc8df0eed72ba417b0272971f460db22a8982a2",
     "path": "github.com/yuyaiq/yuyaiq-backend-framework/tools/ybfctl",
     "version": "v0.1.1-preview.1",
-    "zip_sha256": "3281848a08079b39989d22ac3c99069c6d85862d0954197722ba6d696095baff",
-    "source_sha": "3281848a08079b39989d22ac3c99069c6d85862d0954197722ba6d696095baff"
+    "zip_sha256": "bfbde063c990d77db62857d6094997e41ed40dc90cf0bdff65ed43e5de0aa315",
+    "source_sha": "bfbde063c990d77db62857d6094997e41ed40dc90cf0bdff65ed43e5de0aa315"
   },
   "source_only_modules": [
     "examples/products-api",

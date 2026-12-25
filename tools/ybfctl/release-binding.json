@@ -1,1 +1,62 @@
-{"schema":"ybf.public-release-binding/v1","enabled":false,"modules":[]}
+{
+  "schema": "ybf.public-release-binding/v1",
+  "enabled": true,
+  "modules": [
+    {
+      "go_mod_sum": "h1:wlr+zMulpETBf2pCogtrCCB30Vabz1ak3Op14ycH/XQ=",
+      "go_sum": "h1:/x2IeoTcOayTzn6lGRnDH1+wk7O501bk9hOTV8dFy1M=",
+      "info_sha256": "1818c7fa98316acbb6bef0b554fb62c7b68b871e6e9246f11626371e8f5f51a2",
+      "info_time": "2026-12-23T22:25:16Z",
+      "mod_sha256": "445d4fc389f627a1ff72ce71415a56a625b9bd232828824698abf91f42ba6bbb",
+      "path": "github.com/yuyaiq/yuyaiq-backend-framework/core",
+      "version": "v0.1.1-preview.1",
+      "zip_sha256": "ec02fb9f3423b95d2883e81833a713aded175a34b17bf62cfb1829800ea0ff27",
+      "source_sha": "ec02fb9f3423b95d2883e81833a713aded175a34b17bf62cfb1829800ea0ff27",
+      "tag_ref": "refs/tags/core/v0.1.1-preview.1",
+      "tag_commit": "92b7a6c29bf892d98f5da3b9259436a8e51ddd98",
+      "public_release": true
+    },
+    {
+      "go_mod_sum": "h1:C0VNLEI/xvS/z/w7YIv9WhWsRA2r+ZZpUC4rHGQcBTQ=",
+      "go_sum": "h1:gKE5k0DUHtqiWOmdCI70pI56C6cwLacCPiosMyKLbK4=",
+      "info_sha256": "248c5cd35cee2b33b7f7cbc50c4cbb4cd45beef2f111652b1d5b1483dcb828fd",
+      "info_time": "2026-12-23T22:25:16Z",
+      "mod_sha256": "5bda4c85f89c2b91a7692b258d0ce549c6ef0be5bf78efb5e2a710961d93576c",
+      "path": "github.com/yuyaiq/yuyaiq-backend-framework/adapters/otel",
+      "version": "v0.1.1-preview.1",
+      "zip_sha256": "ffa2dce540cb37b1f346843f0fbf4721a6257f20625dac92d2861fea64f9ef57",
+      "source_sha": "ffa2dce540cb37b1f346843f0fbf4721a6257f20625dac92d2861fea64f9ef57",
+      "tag_ref": "refs/tags/adapters/otel/v0.1.1-preview.1",
+      "tag_commit": "92b7a6c29bf892d98f5da3b9259436a8e51ddd98",
+      "public_release": true
+    },
+    {
+      "go_mod_sum": "h1:EMOoQa/jQV6yVOiSaz+vY4LT5Tqo8QDCT1okc+XebDk=",
+      "go_sum": "h1:eK6NivMCJz33lCSi6lZuv6t+H3tYKF0ecxes7D0YVu4=",
+      "info_sha256": "08734a142fbf36dbfdf40b9c76c2a13d9c777278a4f90aecc2c2cbc7492e423c",
+      "info_time": "2026-12-23T22:25:16Z",
+      "mod_sha256": "6e98dda487c605d9d0a4ec360b7415d440022df43bc61ee012af3372a3aa3842",
+      "path": "github.com/yuyaiq/yuyaiq-backend-framework/core/postgres",
+      "version": "v0.1.1-preview.1",
+      "zip_sha256": "e76cecf26cb3af24b6b9846597533c69ef46947236480900d311d449f8fcc272",
+      "source_sha": "e76cecf26cb3af24b6b9846597533c69ef46947236480900d311d449f8fcc272",
+      "tag_ref": "refs/tags/core/postgres/v0.1.1-preview.1",
+      "tag_commit": "92b7a6c29bf892d98f5da3b9259436a8e51ddd98",
+      "public_release": true
+    },
+    {
+      "go_mod_sum": "h1:jcUYQaxXJD576Vi1esd1uIpMW+ifcw54R53osA6JFvA=",
+      "go_sum": "h1:m60qk/xRPd6ipDlJc5c676AWj0sNf9nipthqCjPqCmg=",
+      "info_sha256": "c64dff5462a4a9fa8af4b2a1f893e64375d2525f98a85a357c6cd12c8a07af2e",
+      "info_time": "2026-12-23T22:25:16Z",
+      "mod_sha256": "005b68020d88028006bb60871fb842eb719bcf70d027b715d126fa588a9dbd7d",
+      "path": "github.com/yuyaiq/yuyaiq-backend-framework/core/postgresjobs",
+      "version": "v0.1.1-preview.1",
+      "zip_sha256": "ebbafe1df5d634511268ec0a1a7acf666796871e149ce87e8303ff9069ee6e8c",
+      "source_sha": "ebbafe1df5d634511268ec0a1a7acf666796871e149ce87e8303ff9069ee6e8c",
+      "tag_ref": "refs/tags/core/postgresjobs/v0.1.1-preview.1",
+      "tag_commit": "92b7a6c29bf892d98f5da3b9259436a8e51ddd98",
+      "public_release": true
+    }
+  ]
+}
