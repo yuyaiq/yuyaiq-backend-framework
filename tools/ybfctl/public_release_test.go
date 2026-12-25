@@ -28,9 +28,17 @@ func syntheticRelease(t *testing.T) (releaseBinding, map[string]backendModule) {
 	return b, p
 }
 func TestReleaseBindingFailClosed(t *testing.T) {
-	if _, e := parseReleaseBinding(releaseBindingBytes, publicPins); e == nil {
-		t.Fatal("unpublished binding enabled")
+	actual, e := parseReleaseBinding(releaseBindingBytes, publicPins)
+	if e != nil || len(actual) != 4 {
+		t.Fatal("approved public release binding unavailable", e)
 	}
+	const commit = "92b7a6c29bf892d98f5da3b9259436a8e51ddd98"
+	for path, m := range actual {
+		if m.Commit != commit || m.InfoTime != "2026-12-23T22:25:16Z" || m.TagRef != "refs/tags/"+strings.TrimPrefix(path, repo)+"/"+m.Version || !m.PublicRelease || m.PublicSimulation {
+			t.Fatalf("unexpected release origin: %s", path)
+		}
+	}
+
 	b, _ := syntheticRelease(t)
 	for _, mutate := range []func(*releaseBinding){
 		func(x *releaseBinding) { x.Enabled = false },
@@ -82,7 +90,10 @@ func TestReleaseInfoOptionalOrigin(t *testing.T) {
 	}
 }
 func TestReleasePlanAndLocks(t *testing.T) {
-	_, binding := syntheticRelease(t)
+	binding, e := parseReleaseBinding(releaseBindingBytes, publicPins)
+	if e != nil {
+		t.Fatal(e)
+	}
 	var r registry
 	if e := decode(bytes.NewReader(catalog), &r); e != nil {
 		t.Fatal(e)
@@ -91,18 +102,13 @@ func TestReleasePlanAndLocks(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	old := makeBackendPlan(s, p)
-	if _, e := releaseBackendPlan(old); e == nil {
-		t.Fatal("disabled real release plan accepted")
-	}
-	old = makeBackendPlan(s, p)
-	old.PrivateModules, e = releasePins(old.PrivateModules, old.Dependencies, binding)
+	old, e := releaseBackendPlan(makeBackendPlan(s, p))
 	if e != nil {
 		t.Fatal(e)
 	}
-	old.Distribution = publicRelease
-	old.CoreVersion = binding[coreModule].Version
-	old.CoreZipSHA256 = binding[coreModule].ZipSHA
+	if old.Distribution != publicRelease || old.CoreVersion != binding[coreModule].Version || old.CoreZipSHA256 != binding[coreModule].ZipSHA {
+		t.Fatal("public release plan mismatch")
+	}
 	f, e := renderBackend(old)
 	if e != nil {
 		t.Fatal(e)

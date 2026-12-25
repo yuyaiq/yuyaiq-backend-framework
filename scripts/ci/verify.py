@@ -30,6 +30,9 @@ PATH = re.compile(r"/[A-Za-z0-9!._~+/-]+/(?:@latest|@v/(?:list|[A-Za-z0-9!._~+\-
 # Exact PO-authorized tests, CLI native output policy, and preview metadata delta.
 # All unchanged original source blobs remain exact; 17 library artifacts are preserved.
 TEST_METADATA_MODIFIED = {
+    "README.md": "06e81be5ec27e9f8242c289d1ddbf64d779e0d5a",
+    "tools/ybfctl/release-binding.json": "f0897266f264a1b98e1057d98031ec3cc05222e6",
+    "tools/ybfctl/public_release_test.go": "344bb0be2815bccf653c6c7573911822e5a4452e",
     "adapters/httpsecurity/adapter_test.go": "d74b45c911586846d0f4dd6444f8553fec5a6c7b",
     "adapters/httpsecurity/go.sum": "6c93beab9e8019b04d932fcd374482a361981b4d",
     "adapters/introspectionsecurity/adapter_test.go": "7986ae1f5cddc4e0f6dbb1f283b168c4f2a9b37b",
@@ -46,7 +49,7 @@ TEST_METADATA_MODIFIED = {
     "core/postgresevents/go.sum": "ecd18e7c63e927076977733076d77c6f243e13d7",
     "core/postgresjobs/go.sum": "ecd18e7c63e927076977733076d77c6f243e13d7",
     "core/svchttp/client_test.go": "033ab5c6635eed15bddc5f4a3f2665fbe7027aa3",
-    "docs/distribution/public-module-bom.simulation.json": "8cab7e2230d3009d358f148028a180587ee2bc06",
+    "docs/distribution/public-module-bom.simulation.json": "df5882d8ae7840751488a4eb999e8c903dea5912",
     "docs/distribution/third-party-licenses.json": "ab325e59bc7f0650f2813a972c00e224d5ea4f36",
     "examples/products-api/go.sum": "fe2e4efd999a261b9253ce061437262a9f3afcd7",
     "oauthclient/go.sum": "6c93beab9e8019b04d932fcd374482a361981b4d",
@@ -229,6 +232,38 @@ def checked(label, args, cwd, env, logs, stdin=None):
     print(label + ": PASS", flush=True)
     return proc.stdout
 
+def prepare_public_release_kit(output, bom):
+    # Only these four exact, previously published and independently verified
+    # refs are authorized for a public lookup. Do not resolve other corporate
+    # coordinates or the untagged CLI through the public network.
+    allowed = {"core", "adapters/otel", "core/postgres", "core/postgresjobs"}
+    historical = "92b7a6c29bf892d98f5da3b9259436a8e51ddd98"
+    binding = json.loads((ROOT/"tools/ybfctl/release-binding.json").read_bytes())
+    assert binding["schema"] == "ybf.public-release-binding/v1" and binding["enabled"] is True
+    assert len(binding["modules"]) == 4
+    assert {m["path"].removeprefix(PREFIX) for m in binding["modules"]} == allowed
+    records = {r["path"]: r for r in bom["modules"]}
+    kit = output/"release-kit"
+    kit.mkdir()
+    for m in binding["modules"]:
+        name = m["path"].removeprefix(PREFIX)
+        assert m["path"] == PREFIX+name and m["version"] == VERSION
+        assert m["tag_commit"] == historical and m["tag_ref"] == f"refs/tags/{name}/{VERSION}"
+        assert m["public_release"] is True and not m.get("public_simulation")
+        assert m["info_time"] == "2026-12-23T22:25:16Z"
+        expected = records[m["path"]]
+        assert all(m[k] == expected[k] for k in ("go_sum", "go_mod_sum", "mod_sha256", "zip_sha256"))
+        assert m["source_sha"] == m["zip_sha256"]
+        directory = kit/m["path"]/"@v"
+        directory.mkdir(parents=True)
+        for ext, key in (("info","info_sha256"), ("mod","mod_sha256"), ("zip","zip_sha256")):
+            with urllib.request.urlopen("https://proxy.golang.org/"+m["path"]+"/@v/"+VERSION+"."+ext, timeout=90) as response:
+                data = response.read((2<<20)+1)
+            assert len(data) <= 2<<20 and sha(data) == m[key], "approved public release artifact drift"
+            (directory/(VERSION+"."+ext)).write_bytes(data)
+    print("CLI public release kit: 4 exact public modules / 12 raw hashes PASS", flush=True)
+    return kit
+
 def run(output, reuse_cache=None, reuse_buildcache=None, native_fixtures=False):
     logs = output / "logs"
     logs.mkdir()
@@ -330,15 +365,26 @@ def run(output, reuse_cache=None, reuse_buildcache=None, native_fixtures=False):
         checked("cli-install",["go","install",bom["cli"]["path"]+"@"+VERSION],consumer,env,logs)
         warm_native_backend_tools(output,consumer,env,logs)
         checked("cli-audit",[cli,"audit",ROOT],consumer,env,logs)
+        release_kit = prepare_public_release_kit(output, bom)
         bad=generation_fixture(output,"disabled",native_fixtures)
-        result=subprocess.run([cli,"backend","generate-release",bad,proxy],env=env,cwd=consumer,
+        # The simulation .info has a different digest/time and cannot be used
+        # as an authenticated public release kit.
+        for invalid_kit in (proxy, output/"missing-release-kit"):
+            result=subprocess.run([cli,"backend","generate-release",bad,invalid_kit],env=env,cwd=consumer,
+                input=(ROOT/"tools/ybfctl/backend-fixtures/supplier.json").read_bytes(),capture_output=True,timeout=60)
+            assert result.returncode!=0 and not any(bad.iterdir())
+        corrupt_kit=output/"corrupt-release-kit"
+        shutil.copytree(release_kit, corrupt_kit)
+        corrupted=corrupt_kit/(PREFIX+"core")/"@v"/(VERSION+".info")
+        corrupted.write_bytes(corrupted.read_bytes()+b" ")
+        result=subprocess.run([cli,"backend","generate-release",bad,corrupt_kit],env=env,cwd=consumer,
             input=(ROOT/"tools/ybfctl/backend-fixtures/supplier.json").read_bytes(),capture_output=True,timeout=60)
         assert result.returncode!=0 and not any(bad.iterdir())
-        print("CLI release disabled: PASS",flush=True)
+        print("CLI missing/synthetic/tampered release kit fail-closed: PASS",flush=True)
         for name,mode,fixture in [("base","backend","backend-fixtures/supplier.json"),
              ("otel","backend","backend-fixtures/supplier-otel.json"),("worker","worker","worker-fixtures/inventory.json")]:
             destination=generation_fixture(output,name,native_fixtures)
-            checked("generate-"+name,[cli,mode,"generate-public",destination,proxy],consumer,env,logs,
+            checked("generate-"+name,[cli,mode,"generate-release",destination,release_kit],consumer,env,logs,
                     (ROOT/"tools/ybfctl"/fixture).read_bytes())
             items=list(destination.iterdir())
             assert len(items)==1 and items[0].is_dir()
@@ -351,7 +397,7 @@ def run(output, reuse_cache=None, reuse_buildcache=None, native_fixtures=False):
             scan("external-binary-"+name,app,"-mode=binary",exe)
         scan("cli-binary",consumer,"-mode=binary",cli)
     validate_source()
-    print("CI validation PASS; synthetic local distribution only.",flush=True)
+    print("CI validation PASS; local reconstructed CLI and verified public library kit generation.",flush=True)
 
 def warm_native_backend_tools(output,consumer,env,logs):
     if os.name != "nt":
