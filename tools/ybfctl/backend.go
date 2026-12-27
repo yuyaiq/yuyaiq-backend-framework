@@ -2,15 +2,19 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"os/signal"
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 )
 
 const backendSchema = "ybf.generator/v1"
@@ -278,7 +282,9 @@ func runBackend(r registry, args []string, in io.Reader, out io.Writer) error {
 				return e
 			}
 		}
-		m, e := generateBackend(bp, args[1], args[2])
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		m, e := generateBackendContext(ctx, bp, args[1], args[2])
 		if e != nil {
 			return e
 		}

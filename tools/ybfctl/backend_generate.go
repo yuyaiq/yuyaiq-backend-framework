@@ -124,6 +124,12 @@ func publicGeneratorSecurityIdentity(info *debug.BuildInfo, name string) bool {
 }
 
 func pinnedGenerationTool(proxy string, modules []backendModule, backendTools bool) (backendTool, error) {
+	return pinnedGenerationToolContext(context.Background(), proxy, modules, backendTools)
+}
+func pinnedGenerationToolContext(parent context.Context, proxy string, modules []backendModule, backendTools bool) (backendTool, error) {
+	if err := parent.Err(); err != nil {
+		return nil, err
+	}
 	goExe, e := exec.LookPath("go")
 	if e != nil {
 		return nil, errors.New("Go 1.27.5 is required")
@@ -141,9 +147,17 @@ func pinnedGenerationTool(proxy string, modules []backendModule, backendTools bo
 	}
 	env = append(env, "GOENV=off", "GOWORK=off", "GOTOOLCHAIN=local", "GOPRIVATE="+privateModulePatterns,
 		"GONOPROXY=none", "GONOSUMDB="+privateModulePatterns, "GOSUMDB=sum.golang.org", "GOVCS=*:off", "GOFLAGS=")
+	versionCtx, cancelVersion := context.WithTimeout(parent, 15*time.Second)
+	defer cancelVersion()
 	v := exec.Command(goExe, "version")
 	v.Env = env
-	result, e := v.Output()
+	result, _, e := ownedCommandOutput(versionCtx, v)
+	if errors.Is(e, errOwnedCleanup) {
+		return nil, e
+	}
+	if e := versionCtx.Err(); e != nil {
+		return nil, generationStepError("toolchain", e)
+	}
 	if e != nil || !strings.HasPrefix(string(result), "go version go1.27.5 ") {
 		return nil, errors.New("exact Go version 1.27.5 required")
 	}
@@ -188,6 +202,9 @@ func pinnedGenerationTool(proxy string, modules []backendModule, backendTools bo
 		}
 	}
 	return func(ctx context.Context, dir string, args ...string) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		exe := goExe
 		cli := args
 		if len(args) >= 2 && args[0] == "run" && pinned[args[1]] != "" {
@@ -210,25 +227,40 @@ func pinnedGenerationTool(proxy string, modules []backendModule, backendTools bo
 			}
 			defer stop()
 		}
-		cmd := exec.CommandContext(ctx, exe, cli...)
+		cmd := exec.Command(exe, cli...)
 		cmd.Dir = dir
 		cmd.Env = append(append([]string(nil), env...), "GOPROXY="+proxyURL)
-		if _, e := cmd.Output(); e != nil {
-			if failure, ok := e.(*exec.ExitError); ok && (strings.Contains(string(failure.Stderr), "yuyaiq-backend-framework") || strings.Contains(string(failure.Stderr), strings.TrimSuffix(repo, "/"))) {
-				return fmt.Errorf("pinned tool step failed: %s: private module missing or invalid in the verified local kit: %w", args[0], e)
+		if _, stderr, e := ownedCommandOutput(ctx, cmd); e != nil {
+			if errors.Is(e, errOwnedCleanup) {
+				return e
 			}
-			return fmt.Errorf("pinned tool step failed: %s: %w", args[0], e)
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if strings.Contains(string(stderr), "yuyaiq-backend-framework") && (strings.Contains(string(stderr), "404") || strings.Contains(string(stderr), "checksum mismatch") || strings.Contains(string(stderr), "no such file")) {
+				return errVerifiedKit
+			}
+			return errors.New("pinned tool execution failed")
 		}
-		return nil
+		return ctx.Err()
 	}, nil
 }
 
 func generateBackend(p backendPlan, rootName, proxyName string) (backendManifest, error) {
-	return generateBackendWith(p, rootName, proxyName, func(proxy string) (backendTool, error) {
-		return pinnedBackendToolWithModules(proxy, p.PrivateModules)
+	return generateBackendContext(context.Background(), p, rootName, proxyName)
+}
+func generateBackendContext(parent context.Context, p backendPlan, rootName, proxyName string) (backendManifest, error) {
+	return generateBackendWithContext(parent, p, rootName, proxyName, func(proxy string) (backendTool, error) {
+		return pinnedGenerationToolContext(parent, proxy, p.PrivateModules, true)
 	})
 }
 func generateBackendWith(p backendPlan, rootName, proxyName string, mkTool func(string) (backendTool, error)) (result backendManifest, err error) {
+	return generateBackendWithContext(context.Background(), p, rootName, proxyName, mkTool)
+}
+func generateBackendWithContext(parent context.Context, p backendPlan, rootName, proxyName string, mkTool func(string) (backendTool, error)) (result backendManifest, err error) {
+	if e := parent.Err(); e != nil {
+		return result, generationStepError("preflight", e)
+	}
 	// External build tools execute only in a disposable private work directory;
 	// installation into the authorized root uses anchored, exclusive writes.
 	root, e := openSecureOutputRoot(rootName)
@@ -256,6 +288,9 @@ func generateBackendWith(p backendPlan, rootName, proxyName string, mkTool func(
 	if e = copyBackendProxy(proxyName, proxy, p.PrivateModules); e != nil {
 		return result, e
 	}
+	if e = parent.Err(); e != nil {
+		return result, generationStepError("preparation", e)
+	}
 	tool, e := mkTool(proxy)
 	if e != nil {
 		return result, e
@@ -276,7 +311,8 @@ func generateBackendWith(p backendPlan, rootName, proxyName string, mkTool func(
 			return result, e
 		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	public := publicGeneration(p.Distribution)
+	ctx, cancel := context.WithTimeout(parent, generationBudget(public, true))
 	defer cancel()
 	for _, args := range [][]string{
 		{"run", ogenTool, "-config", "ogen.yaml", "-target", "internal/api", "-package", "api", "-initialisms", "ID", "openapi.json"},
@@ -288,8 +324,8 @@ func generateBackendWith(p backendPlan, rootName, proxyName string, mkTool func(
 		if e = stageLease.check(); e != nil {
 			return result, e
 		}
-		if e = tool(ctx, src, args...); e != nil {
-			return result, fmt.Errorf("generation %v: %w", args[:2], e)
+		if e = runGenerationStep(ctx, tool, src, public, args...); e != nil {
+			return result, e
 		}
 	}
 	if e = stageLease.check(); e != nil {

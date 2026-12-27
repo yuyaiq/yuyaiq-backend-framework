@@ -1,0 +1,3 @@
+# Embedded generator templates and locks are byte-sensitive.
+# Keep source checkout identical to the Git/module ZIP on Windows and Linux.
+* text eol=lf

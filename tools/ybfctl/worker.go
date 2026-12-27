@@ -18,7 +18,6 @@ import (
 	"strings"
 	"syscall"
 	"text/template"
-	"time"
 )
 
 const workerSchema = "ybf.worker.generator/v1"
@@ -262,7 +261,8 @@ func renderWorker(p workerPlan) (map[string][]byte, error) {
 	return result, nil
 }
 func generateWorker(parent context.Context, p workerPlan, rootName, proxyName string) (m workerManifest, err error) {
-	ctx, cancel := context.WithTimeout(parent, 3*time.Minute)
+	public := publicGeneration(p.Distribution)
+	ctx, cancel := context.WithTimeout(parent, generationBudget(public, false))
 	defer cancel()
 	if e := ctx.Err(); e != nil {
 		return m, e
@@ -288,7 +288,7 @@ func generateWorker(parent context.Context, p workerPlan, rootName, proxyName st
 	if e = copyBackendProxy(proxyName, proxy, p.PrivateModules); e != nil {
 		return m, e
 	}
-	run, e := pinnedGenerationTool(proxy, p.PrivateModules, false)
+	run, e := pinnedGenerationToolContext(ctx, proxy, p.PrivateModules, false)
 	if e != nil {
 		return m, e
 	}
@@ -306,7 +306,7 @@ func generateWorker(parent context.Context, p workerPlan, rootName, proxyName st
 		if e = stageLease.check(); e != nil {
 			return m, e
 		}
-		if e = run(ctx, source, args...); e != nil {
+		if e = runGenerationStep(ctx, run, source, public, args...); e != nil {
 			return m, e
 		}
 	}
