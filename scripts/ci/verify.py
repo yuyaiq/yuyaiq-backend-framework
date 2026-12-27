@@ -31,7 +31,7 @@ PATH = re.compile(r"/[A-Za-z0-9!._~+/-]+/(?:@latest|@v/(?:list|[A-Za-z0-9!._~+\-
 # All unchanged original source blobs remain exact; 17 library artifacts are preserved.
 TEST_METADATA_MODIFIED = {
     "tools/ybfctl/backend.go": "dfa72199be374eea76f3313fd83899b39400da73",
-    "README.md": "376aa0893d0355683198f87fae81c983d98e845d",
+    "README.md": "38200b079aa42fa10c0ebaa9f4100796c4799d94",
     "tools/ybfctl/release-binding.json": "f0897266f264a1b98e1057d98031ec3cc05222e6",
     "tools/ybfctl/public_release_test.go": "344bb0be2815bccf653c6c7573911822e5a4452e",
     "adapters/httpsecurity/adapter_test.go": "d74b45c911586846d0f4dd6444f8553fec5a6c7b",
@@ -50,7 +50,7 @@ TEST_METADATA_MODIFIED = {
     "core/postgresevents/go.sum": "ecd18e7c63e927076977733076d77c6f243e13d7",
     "core/postgresjobs/go.sum": "ecd18e7c63e927076977733076d77c6f243e13d7",
     "core/svchttp/client_test.go": "033ab5c6635eed15bddc5f4a3f2665fbe7027aa3",
-    "docs/distribution/public-module-bom.simulation.json": "706bfc778df169a22f1ebd5837b0f67ac21c14e3",
+    "docs/distribution/public-module-bom.simulation.json": "54aeca3f605519d7f9025335ca4e42911353b4a6",
     "docs/distribution/third-party-licenses.json": "ab325e59bc7f0650f2813a972c00e224d5ea4f36",
     "examples/products-api/go.sum": "fe2e4efd999a261b9253ce061437262a9f3afcd7",
     "oauthclient/go.sum": "6c93beab9e8019b04d932fcd374482a361981b4d",
@@ -64,8 +64,8 @@ TEST_METADATA_MODIFIED = {
 TEST_ADDED = {
     "AGENTS.md": "86aec669fe1ef4d091d3dbb47863f32cccdd2290",
     "tools/ybfctl/.gitattributes": "80f724efd0b883b17899f7b94319423ddfde8e23",
-    "tools/ybfctl/generation_budget.go": "efc909fc90235261154a23cc0d169157118e5b03",
-    "tools/ybfctl/generation_budget_test.go": "4f0b417e66429a2084d81d17751d2e12e1a6751a",
+    "tools/ybfctl/generation_budget.go": "82bf19174e57c8631de5e66eb9d42312edb20522",
+    "tools/ybfctl/generation_budget_test.go": "a5d588af642c87703c0a6d86b3024f34188128f7",
     "tools/ybfctl/process_owned.go": "dca134bdf80c8e7ffac92837e12c8fb299e91dfe",
     "tools/ybfctl/process_owned_linux.go": "31572a1f0eba6f137cc0cde8c4f2736d6d1228e4",
     "tools/ybfctl/process_owned_linux_test.go": "4c9c68c531f0959117131e35a7501da95ae42f8f",

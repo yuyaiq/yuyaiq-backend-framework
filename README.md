@@ -81,9 +81,9 @@ cmd /c 'ybfctl backend generate-release out kit\proxy < kit\examples\supplier.js
 ```
 
 For this local source candidate, public Backend generation has a 20-minute
-overall tool budget with separate Ogen (6m), SQLC (8m), tidy (4m), verify
-(2m) and compile (6m) ceilings; Worker has a 10-minute overall budget.
-The overall deadline can end a phase earlier. No automatic retries or
+overall tool budget with separate Ogen (6m), SQLC (8m), tidy (8m), verify
+(2m) and compile (6m) ceilings; Worker has a 14-minute overall budget.
+The longer tidy ceiling allows bounded initial dependency downloads; the worker overall budget preserves its previous headroom. The backend overall deadline remains 20 minutes and can end a phase earlier. No automatic retries or
 timeout overrides; cancellation and failure produce a sanitized phase
 error. Owned subprocesses use Linux process groups or Windows job objects;
 cleanup is bounded and does not signal unrelated processes. Linux zombies

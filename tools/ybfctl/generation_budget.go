@@ -24,7 +24,7 @@ func generationBudget(public, backend bool) time.Duration {
 	if backend {
 		return 20 * time.Minute
 	}
-	return 10 * time.Minute
+	return 14 * time.Minute
 }
 
 func generationPhase(args []string) (string, time.Duration) {
@@ -35,7 +35,7 @@ func generationPhase(args []string) (string, time.Duration) {
 		case args[0] == "run" && args[1] == sqlcTool:
 			return "sqlc", 8 * time.Minute
 		case args[0] == "mod" && args[1] == "tidy":
-			return "module-tidy", 4 * time.Minute
+			return "module-tidy", 8 * time.Minute
 		case args[0] == "mod" && args[1] == "verify":
 			return "module-verify", 2 * time.Minute
 		case args[0] == "test":
