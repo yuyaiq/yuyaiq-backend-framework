@@ -46,11 +46,59 @@ generator rejects absent, modified or mismatched records and offers no
 corporate-path network fallback. The private and simulation modes remain
 separate.
 
-Initial public CLI distribution targets Linux and Windows amd64 only.
-macOS generation is unsupported. This candidate is not a published CLI until
-its separately reviewed and authorized version tag exists. Following that
-publication, the Go install path will be
-`go install github.com/yuyaiq/yuyaiq-backend-framework/tools/ybfctl@v0.1.1-preview.1`.
+The public CLI preview is available for Linux and Windows amd64 only
+(macOS generation is unsupported). Install with the exact Go 1.27.5
+toolchain (on PATH), or obtain the platform archive and public kit from
+[the release](https://github.com/yuyaiq/yuyaiq-backend-framework/releases/tag/tools/ybfctl/v0.1.1-preview.1).
+Verify archive SHA-256 against the release checksums before extraction:
+
+```sh
+go install github.com/yuyaiq/yuyaiq-backend-framework/tools/ybfctl@v0.1.1-preview.1
+```
+
+Extract the public kit intact; do not edit its proxy or manifest. The
+generated app uses pinned public modules and verified external dependencies.
+Create an existing, empty, owner-controlled output directory on supported
+native storage (Windows NTFS; Linux ext-family, XFS, Btrfs, tmpfs or overlayfs
+when the native security checks pass). Do not bypass the native checks.
+The currently published preview uses a shared five-minute backend tool
+deadline: first-use builds with empty caches can exceed it. The supported
+prepared-tool route is available for the preview; it requires independently
+verified pinned tools with the exact approved security identity.
+
+Linux, using the extracted kit directory:
+
+```sh
+mkdir -m 700 out
+ybfctl backend generate-release "$PWD/out" "$PWD/kit/proxy" < "$PWD/kit/examples/supplier.json"
+```
+
+Windows PowerShell (using cmd redirection for exact input bytes):
+
+```powershell
+New-Item -ItemType Directory out
+cmd /c 'ybfctl backend generate-release out kit\proxy < kit\examples\supplier.json'
+```
+
+For this local source candidate, public Backend generation has a 20-minute
+overall tool budget with separate Ogen (6m), SQLC (8m), tidy (4m), verify
+(2m) and compile (6m) ceilings; Worker has a 10-minute overall budget.
+The overall deadline can end a phase earlier. No automatic retries or
+timeout overrides; cancellation and failure produce a sanitized phase
+error. Owned subprocesses use Linux process groups or Windows job objects;
+cleanup is bounded and does not signal unrelated processes. Linux zombies
+adopted by the system reaper, or processes that deliberately leave their group,
+are not a guarantee of synchronous reaping. These improvements are not yet
+part of the published preview.
+Cold builds need network access to the public Go proxy and signed SumDB
+for external dependencies; corporate coordinates resolve exclusively from
+the verified kit. Use the generated README to build with
+`go test -mod=readonly ./...` and `go build -mod=readonly ./cmd/server`.
+The generated authority intentionally fails closed until the application
+composes a trusted identity/authorization provider; do not substitute
+untrusted headers or disable tenant protection. PostgreSQL is needed for
+the real application, not for the generator itself. Production IAM,
+multi-host HA, cloud deployment and SLA certification remain separate.
 
 The root simulation BOM is outside all module ZIP roots; it includes the CLI
 hash without recursive self-reference. All simulation artifacts are local only.
