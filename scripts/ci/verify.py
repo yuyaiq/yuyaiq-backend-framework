@@ -30,7 +30,8 @@ PATH = re.compile(r"/[A-Za-z0-9!._~+/-]+/(?:@latest|@v/(?:list|[A-Za-z0-9!._~+\-
 # Exact PO-authorized tests, CLI native output policy, and preview metadata delta.
 # All unchanged original source blobs remain exact; 17 library artifacts are preserved.
 TEST_METADATA_MODIFIED = {
-    "README.md": "06e81be5ec27e9f8242c289d1ddbf64d779e0d5a",
+    "tools/ybfctl/backend.go": "dfa72199be374eea76f3313fd83899b39400da73",
+    "README.md": "376aa0893d0355683198f87fae81c983d98e845d",
     "tools/ybfctl/release-binding.json": "f0897266f264a1b98e1057d98031ec3cc05222e6",
     "tools/ybfctl/public_release_test.go": "344bb0be2815bccf653c6c7573911822e5a4452e",
     "adapters/httpsecurity/adapter_test.go": "d74b45c911586846d0f4dd6444f8553fec5a6c7b",
@@ -54,13 +55,24 @@ TEST_METADATA_MODIFIED = {
     "examples/products-api/go.sum": "fe2e4efd999a261b9253ce061437262a9f3afcd7",
     "oauthclient/go.sum": "6c93beab9e8019b04d932fcd374482a361981b4d",
     "oauthclient/operations_test.go": "fea37e9c6f2957c2e82bf11a25e925876ab3247b",
-    "tools/ybfctl/backend_generate.go": "443f7e31c0db411bca552f7333f6174c3e61d485",
+    "tools/ybfctl/backend_generate.go": "e7e6239f3740eabfd24586b5b3d4c22862fbd5f7",
     "tools/ybfctl/backend_test.go": "2ec348b407344e166653b09d455d5ffc75a81e1c",
     "tools/ybfctl/go.mod": "d4cbb999d69ecd9ca293c4c8d8519bc86b2247fd",
     "tools/ybfctl/public_mode.go": "275d4107532aeb2c5b7594918517a4fa18757ad0",
-    "tools/ybfctl/worker.go": "3fc3518b6d40cb9e0aca9e24df9da470264b83cd",
+    "tools/ybfctl/worker.go": "1e5167ba47b0cd367ee813d20f3c20687a52ae6f",
 }
 TEST_ADDED = {
+    "AGENTS.md": "86aec669fe1ef4d091d3dbb47863f32cccdd2290",
+    "tools/ybfctl/.gitattributes": "80f724efd0b883b17899f7b94319423ddfde8e23",
+    "tools/ybfctl/generation_budget.go": "efc909fc90235261154a23cc0d169157118e5b03",
+    "tools/ybfctl/generation_budget_test.go": "4f0b417e66429a2084d81d17751d2e12e1a6751a",
+    "tools/ybfctl/process_owned.go": "dca134bdf80c8e7ffac92837e12c8fb299e91dfe",
+    "tools/ybfctl/process_owned_linux.go": "31572a1f0eba6f137cc0cde8c4f2736d6d1228e4",
+    "tools/ybfctl/process_owned_linux_test.go": "4c9c68c531f0959117131e35a7501da95ae42f8f",
+    "tools/ybfctl/process_owned_test.go": "f736fa043b43cc2c061fd50b0e2bb1fb96a050e4",
+    "tools/ybfctl/process_owned_unsupported.go": "ebe2264aab785a9357b2ec28714ab3ba0fc49419",
+    "tools/ybfctl/process_owned_windows.go": "67bdceb851004aba43f7b64d855530a9275f8bcb",
+    "tools/ybfctl/process_owned_windows_test.go": "00c1547b0ff241d91d467c4fd9cf9dfeb7486cf7",
     "adapters/httpsecurity/credential_linux_test.go": "50fca6383d0e6fd2c543cbfb5beacbfb4cd07c23",
     "adapters/httpsecurity/credential_unsupported_test.go": "cf6b9fc47a5b265c49e74f5fa7650d5bd940f99f",
     "adapters/introspectionsecurity/adapter_linux_test.go": "4982734e36d1c08d2b292d8f5b3b942b0eda6137",
