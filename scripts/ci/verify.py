@@ -50,7 +50,7 @@ TEST_METADATA_MODIFIED = {
     "core/postgresevents/go.sum": "ecd18e7c63e927076977733076d77c6f243e13d7",
     "core/postgresjobs/go.sum": "ecd18e7c63e927076977733076d77c6f243e13d7",
     "core/svchttp/client_test.go": "033ab5c6635eed15bddc5f4a3f2665fbe7027aa3",
-    "docs/distribution/public-module-bom.simulation.json": "df5882d8ae7840751488a4eb999e8c903dea5912",
+    "docs/distribution/public-module-bom.simulation.json": "706bfc778df169a22f1ebd5837b0f67ac21c14e3",
     "docs/distribution/third-party-licenses.json": "ab325e59bc7f0650f2813a972c00e224d5ea4f36",
     "examples/products-api/go.sum": "fe2e4efd999a261b9253ce061437262a9f3afcd7",
     "oauthclient/go.sum": "6c93beab9e8019b04d932fcd374482a361981b4d",
