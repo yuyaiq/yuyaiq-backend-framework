@@ -15,7 +15,7 @@ func TestGenerationPhaseBudgets(t *testing.T) {
 	if generationBudget(false, true) != 5*time.Minute || generationBudget(false, false) != 3*time.Minute {
 		t.Fatal("historical budgets changed")
 	}
-	if generationBudget(true, true) != 20*time.Minute || generationBudget(true, false) != 10*time.Minute {
+	if generationBudget(true, true) != 20*time.Minute || generationBudget(true, false) != 14*time.Minute {
 		t.Fatal("public overall budget")
 	}
 	for _, tc := range []struct {
@@ -25,7 +25,7 @@ func TestGenerationPhaseBudgets(t *testing.T) {
 	}{
 		{[]string{"run", ogenTool}, "ogen", 6 * time.Minute},
 		{[]string{"run", sqlcTool}, "sqlc", 8 * time.Minute},
-		{[]string{"mod", "tidy"}, "module-tidy", 4 * time.Minute},
+		{[]string{"mod", "tidy"}, "module-tidy", 8 * time.Minute},
 		{[]string{"mod", "verify"}, "module-verify", 2 * time.Minute},
 		{[]string{"test", "-mod=readonly"}, "compile", 6 * time.Minute},
 	} {
@@ -41,6 +41,27 @@ func TestGenerationPhaseBudgets(t *testing.T) {
 			}
 			return nil
 		}, "", true, tc.args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestGenerationTidyRespectsPrivateAndParentBudget(t *testing.T) {
+	for _, public := range []bool{false, true} {
+		parent, cancel := context.WithTimeout(context.Background(), time.Minute)
+		err := runGenerationStep(parent, func(ctx context.Context, _ string, _ ...string) error {
+			got, ok := ctx.Deadline()
+			want, _ := parent.Deadline()
+			if !ok || !got.Equal(want) {
+				t.Fatalf("tidy extended parent budget; public=%v", public)
+			}
+			if !public && ctx != parent {
+				t.Fatal("private tidy acquired a phase timeout")
+			}
+			return nil
+		}, "", public, "mod", "tidy")
+		cancel()
 		if err != nil {
 			t.Fatal(err)
 		}
