@@ -163,25 +163,17 @@ func pinnedGenerationToolContext(parent context.Context, proxy string, modules [
 	}
 	public := slices.ContainsFunc(modules, func(m backendModule) bool { return m.PublicSimulation || m.PublicRelease })
 	var pinned map[string]string
-	toolLocks := map[string]string{}
 	if backendTools && public {
-		// Each tool retains its existing exact main module version, but runs
-		// with an independently resolved build-tool security lock. The application
-		// go.mod/go.sum and historical private generator behavior do not change.
-		for _, t := range []struct{ name, ref string }{{"ogen", ogenTool}, {"sqlc", sqlcTool}} {
-			for _, ext := range []string{".mod", ".sum"} {
-				raw, err := publicGeneratorTools.ReadFile("public-tools/" + t.name + ext)
-				if err != nil {
-					return nil, err
-				}
-				if err = writeBackendFile(filepath.Dir(proxy), "public-tool-"+t.name+ext, raw); err != nil {
-					return nil, err
-				}
-			}
-			toolLocks[t.ref] = filepath.Join(filepath.Dir(proxy), "public-tool-"+t.name+".mod")
+		if os.Getenv("UAG_TOOLS_DIR") != "" {
+			return nil, errors.New("public toolchain requires the verified managed cache; unset UAG_TOOLS_DIR")
+		}
+		var err error
+		pinned, err = preparePublicTools(parent, proxy, goExe, env)
+		if err != nil {
+			return nil, err
 		}
 	}
-	if d := os.Getenv("UAG_TOOLS_DIR"); backendTools && d != "" {
+	if d := os.Getenv("UAG_TOOLS_DIR"); backendTools && !public && d != "" {
 		if !filepath.IsAbs(d) {
 			return nil, errors.New("UAG_TOOLS_DIR must be absolute")
 		}
@@ -195,9 +187,6 @@ func pinnedGenerationToolContext(parent context.Context, proxy string, modules [
 			if e != nil || info.Path != t.pkg || info.Main.Path != t.mod || info.Main.Version != t.version || info.Main.Replace != nil {
 				return nil, errors.New("preinstalled generator tool does not have the pinned identity")
 			}
-			if public && !publicGeneratorSecurityIdentity(info, t.name) {
-				return nil, errors.New("preinstalled public generator tool lacks approved security identity")
-			}
 			pinned[t.pkg+"@"+t.version] = path
 		}
 	}
@@ -210,12 +199,6 @@ func pinnedGenerationToolContext(parent context.Context, proxy string, modules [
 		if len(args) >= 2 && args[0] == "run" && pinned[args[1]] != "" {
 			exe = pinned[args[1]]
 			cli = args[2:]
-		} else if len(args) >= 2 && args[0] == "run" && toolLocks[args[1]] != "" {
-			pkg, _, ok := strings.Cut(args[1], "@")
-			if !ok {
-				return errors.New("missing pinned tool version")
-			}
-			cli = append([]string{"run", "-buildvcs=false", "-mod=readonly", "-modfile=" + toolLocks[args[1]], pkg}, args[2:]...)
 		}
 		proxyURL := u.String()
 		if exe == goExe && os.Getenv("UAG_OFFLINE") != "1" {

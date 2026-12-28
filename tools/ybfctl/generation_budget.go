@@ -7,8 +7,8 @@ import (
 	"time"
 )
 
-// Cold tool builds and runtime dependency preparation share an overall budget
-// but have independent ceilings. Historical private mode keeps its original
+// Public pinned tool bootstrap is separately bounded before generation.
+// Runtime phases retain independent ceilings. Historical private mode keeps its original
 // three/five minute budget. No unbounded retry or timeout override is accepted.
 func publicGeneration(distribution string) bool {
 	return distribution == publicRelease || distribution == publicSimulation
