@@ -185,8 +185,14 @@ func openOutputMarker(parent *outputDir, name string, create bool) (*os.File, er
 	return openOutputFile(parent, name, create)
 }
 func commitOutputMarker(marker *outputFile) error {
+	return commitOutputMarkerAs(marker, completionName)
+}
+func commitOutputMarkerAs(marker *outputFile, name string) error {
+	if !safeOutputComponent(name) {
+		return errUnsafeChild
+	}
 	fd := int(marker.parent.file.Fd())
-	return unix.Renameat2(fd, marker.name, fd, completionName, unix.RENAME_NOREPLACE)
+	return unix.Renameat2(fd, marker.name, fd, name, unix.RENAME_NOREPLACE)
 }
 func removeOutputMarker(marker *outputFile) error {
 	if e := marker.checkIdentity(); e != nil {

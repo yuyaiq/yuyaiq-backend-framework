@@ -400,12 +400,18 @@ type winMarkerRename struct {
 	replace byte
 	root    windows.Handle
 	length  uint32
-	name    [32]uint16
+	name    [128]uint16
 }
 
 func commitOutputMarker(marker *outputFile) error {
+	return commitOutputMarkerAs(marker, completionName)
+}
+func commitOutputMarkerAs(marker *outputFile, target string) error {
+	if !safeOutputComponent(target) {
+		return errUnsafeChild
+	}
 	info := winMarkerRename{root: windows.Handle(marker.parent.file.Fd())}
-	name, e := windows.UTF16FromString(completionName)
+	name, e := windows.UTF16FromString(target)
 	if e != nil || len(name) > len(info.name) {
 		return errUnsafeChild
 	}

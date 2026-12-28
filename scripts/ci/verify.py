@@ -31,7 +31,7 @@ PATH = re.compile(r"/[A-Za-z0-9!._~+/-]+/(?:@latest|@v/(?:list|[A-Za-z0-9!._~+\-
 # All unchanged original source blobs remain exact; 17 library artifacts are preserved.
 TEST_METADATA_MODIFIED = {
     "tools/ybfctl/backend.go": "dfa72199be374eea76f3313fd83899b39400da73",
-    "README.md": "38200b079aa42fa10c0ebaa9f4100796c4799d94",
+    "README.md": "bcefa3926f5b2e7ed2b846af95e9793af2a5e965",
     "tools/ybfctl/release-binding.json": "f0897266f264a1b98e1057d98031ec3cc05222e6",
     "tools/ybfctl/public_release_test.go": "344bb0be2815bccf653c6c7573911822e5a4452e",
     "adapters/httpsecurity/adapter_test.go": "d74b45c911586846d0f4dd6444f8553fec5a6c7b",
@@ -50,21 +50,23 @@ TEST_METADATA_MODIFIED = {
     "core/postgresevents/go.sum": "ecd18e7c63e927076977733076d77c6f243e13d7",
     "core/postgresjobs/go.sum": "ecd18e7c63e927076977733076d77c6f243e13d7",
     "core/svchttp/client_test.go": "033ab5c6635eed15bddc5f4a3f2665fbe7027aa3",
-    "docs/distribution/public-module-bom.simulation.json": "54aeca3f605519d7f9025335ca4e42911353b4a6",
+    "docs/distribution/public-module-bom.simulation.json": "2ae90aa79ed95564bc1413befcd3a497f2207ff2",
     "docs/distribution/third-party-licenses.json": "ab325e59bc7f0650f2813a972c00e224d5ea4f36",
     "examples/products-api/go.sum": "fe2e4efd999a261b9253ce061437262a9f3afcd7",
     "oauthclient/go.sum": "6c93beab9e8019b04d932fcd374482a361981b4d",
     "oauthclient/operations_test.go": "fea37e9c6f2957c2e82bf11a25e925876ab3247b",
-    "tools/ybfctl/backend_generate.go": "e7e6239f3740eabfd24586b5b3d4c22862fbd5f7",
+    "tools/ybfctl/backend_generate.go": "e39f9396f259c297f9bb2c87b0a0d32325444b37",
     "tools/ybfctl/backend_test.go": "2ec348b407344e166653b09d455d5ffc75a81e1c",
     "tools/ybfctl/go.mod": "d4cbb999d69ecd9ca293c4c8d8519bc86b2247fd",
     "tools/ybfctl/public_mode.go": "275d4107532aeb2c5b7594918517a4fa18757ad0",
     "tools/ybfctl/worker.go": "1e5167ba47b0cd367ee813d20f3c20687a52ae6f",
 }
 TEST_ADDED = {
-    "AGENTS.md": "86aec669fe1ef4d091d3dbb47863f32cccdd2290",
+    "tools/ybfctl/toolchain_bootstrap_test.go": "0a6d730c141f9aadffec254d71d64bd142e0263e",
+    "tools/ybfctl/toolchain_bootstrap.go": "27e4c9ccd396e5a638f208bbef276840ee6fa68a",
+    "AGENTS.md": "c2c4e0e83bd44e27f7ad58ab5213d181a4f9c7dd",
     "tools/ybfctl/.gitattributes": "80f724efd0b883b17899f7b94319423ddfde8e23",
-    "tools/ybfctl/generation_budget.go": "82bf19174e57c8631de5e66eb9d42312edb20522",
+    "tools/ybfctl/generation_budget.go": "5b130c8a9ca7effecbb94401516b0321142796e1",
     "tools/ybfctl/generation_budget_test.go": "a5d588af642c87703c0a6d86b3024f34188128f7",
     "tools/ybfctl/process_owned.go": "dca134bdf80c8e7ffac92837e12c8fb299e91dfe",
     "tools/ybfctl/process_owned_linux.go": "31572a1f0eba6f137cc0cde8c4f2736d6d1228e4",
@@ -83,11 +85,11 @@ TEST_ADDED = {
     "core/secureconfig/secret_unsupported_test.go": "6d019dfd94879884ad46b03c02c47bd2d67c511b",
     "tools/ybfctl/go.sum": "bd039cc54062f7f3d758a93c4f1e12d279b6277a",
     "tools/ybfctl/output_root.go": "81b74fed7c23f34a6547d5cae305090e21001f08",
-    "tools/ybfctl/output_root_linux.go": "063b4c5a05f2d5452de0170be2525823ab5c87d1",
+    "tools/ybfctl/output_root_linux.go": "2f178fbf4444a211b9a0c6a72abad4b80391077f",
     "tools/ybfctl/output_root_linux_test.go": "008530f489b4d2085975543e6efe282d6c322b7c",
     "tools/ybfctl/output_root_test.go": "026dc9772bee35b36a4f11c47c106feeb47179f4",
-    "tools/ybfctl/output_root_unsupported.go": "aeae2900ba982911a4db371f7b9570b005b032c5",
-    "tools/ybfctl/output_root_windows.go": "8b17031e68bfa72e492758f04e748728e30416da",
+    "tools/ybfctl/output_root_unsupported.go": "4259a2f1239d612b9fa45ae233ca99bcad5561c7",
+    "tools/ybfctl/output_root_windows.go": "0a1ca455f4f138b33f0a1468eeebdb5a8acf7ec4",
     "tools/ybfctl/output_root_windows_test.go": "d8134b6341c080354fb61a3cede791ed77d92f5e",
 }
 
@@ -227,7 +229,7 @@ def module_test_failure(stdout, module):
 def checked(label, args, cwd, env, logs, stdin=None):
     try:
         proc = subprocess.run([str(a) for a in args], cwd=cwd, env=env, input=stdin,
-                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=1800)
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=3900 if label=="generate-base" else 1800)
     except subprocess.TimeoutExpired:
         raise RuntimeError(f"{label}: FAIL timeout") from None
     (logs / (label + ".log")).write_bytes(proc.stdout)
@@ -375,7 +377,7 @@ def run(output, reuse_cache=None, reuse_buildcache=None, native_fixtures=False):
                 assert sha((moddir/item["name"]).read_bytes())==item["sha256"], "license evidence drift"
         cli=output/"bin"/("ybfctl"+suffix)
         checked("cli-install",["go","install",bom["cli"]["path"]+"@"+VERSION],consumer,env,logs)
-        warm_native_backend_tools(output,consumer,env,logs)
+        env["YBF_TOOL_CACHE_ROOT"]=str(output)
         checked("cli-audit",[cli,"audit",ROOT],consumer,env,logs)
         release_kit = prepare_public_release_kit(output, bom)
         bad=generation_fixture(output,"disabled",native_fixtures)
@@ -410,23 +412,6 @@ def run(output, reuse_cache=None, reuse_buildcache=None, native_fixtures=False):
         scan("cli-binary",consumer,"-mode=binary",cli)
     validate_source()
     print("CI validation PASS; local reconstructed CLI and verified public library kit generation.",flush=True)
-
-def warm_native_backend_tools(output,consumer,env,logs):
-    if os.name != "nt":
-        return
-    # Keep the CLI's five-minute generation deadline and exact build-tool
-    # locks. Populate the same isolated Go caches, not alternative tools.
-    warm=output/"tool-warm"
-    warm.mkdir()
-    for name,pkg in [("ogen","github.com/ogen-go/ogen/cmd/ogen"),
-                     ("sqlc","github.com/sqlc-dev/sqlc/cmd/sqlc")]:
-        folder=warm/name
-        folder.mkdir()
-        for ext in (".mod",".sum"):
-            shutil.copyfile(ROOT/"tools/ybfctl/public-tools"/(name+ext),folder/("go"+ext))
-        checked("warm-"+name,["go","build","-buildvcs=false","-mod=readonly",
-                    "-modfile="+str(folder/"go.mod"),"-o",folder/(name+".exe"),pkg],
-                    consumer,{**env,"GOFLAGS":""},logs)
 
 def remove_native_ci_workspace(root):
     # Go owns the read-only module cache. Clean that exact private cache

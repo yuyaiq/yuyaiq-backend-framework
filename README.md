@@ -80,12 +80,34 @@ New-Item -ItemType Directory out
 cmd /c 'ybfctl backend generate-release out kit\proxy < kit\examples\supplier.json'
 ```
 
-For this local source candidate, public Backend generation has a 20-minute
-overall tool budget with separate Ogen (6m), SQLC (8m), tidy (8m), verify
-(2m) and compile (6m) ceilings; Worker has a 14-minute overall budget.
-The longer tidy ceiling allows bounded initial dependency downloads; the worker overall budget preserves its previous headroom. The backend overall deadline remains 20 minutes and can end a phase earlier. No automatic retries or
-timeout overrides; cancellation and failure produce a sanitized phase
-error. Owned subprocesses use Linux process groups or Windows job objects;
+For this local source candidate, public Backend first prepares Ogen and
+SQLC from the embedded exact build locks and signed public Go module
+checksums. Preparation has a separate 40-minute overall budget and a
+20-minute ceiling per tool; owned cache cleanup is separately bounded.
+Each tool is built in a fresh private stage, and only the verified bundle
+is retained. The next invocation verifies the bundle's digest, exact
+build metadata and locked dependency sums and copies the executable into
+a fresh private generation stage. No executable is loaded from PATH or
+a user-supplied tool directory in public mode. Historical private mode
+retains its existing behavior and budgets.
+
+The managed cache is in .ybf-toolchain-v1 under the user's home directory.
+Set YBF_TOOL_CACHE_ROOT to an existing absolute, owner-controlled native
+directory to isolate a project or a clean run. Do not share the cache
+with untrusted users or workloads. A corrupted or unrecognized bundle
+fails closed; select a fresh private cache root rather than bypassing
+verification. The cache trusts the OS owner and trusted system principals,
+not arbitrary same-user executable or manifest substitutions. Concurrent
+initializers can duplicate preparation, but publish only one complete
+bundle atomically without stale locks. A hard interruption may leave an
+uncommitted provisional file; it is never used as a tool.
+
+Generation itself retains the 20-minute public Backend budget (Ogen 6m,
+SQLC 8m, tidy 8m, verify 2m, compile 6m) and 14-minute Worker budget.
+Worker does not require Ogen or SQLC. Preparation progress and phase
+failures are sanitized on stderr; stdout remains the generated manifest.
+No automatic retries or timeout overrides; cancellation and failure
+produce a sanitized phase error. Owned subprocesses use Linux process groups or Windows job objects;
 cleanup is bounded and does not signal unrelated processes. Linux zombies
 adopted by the system reaper, or processes that deliberately leave their group,
 are not a guarantee of synchronous reaping. These improvements are not yet
